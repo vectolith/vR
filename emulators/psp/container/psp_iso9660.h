@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -34,7 +35,7 @@ public:
     [[nodiscard]] PspIsoStatus list_directory(
         std::string_view path, std::vector<PspIsoEntry>& entries) const;
     [[nodiscard]] PspIsoStatus read_file(
-        std::string_view path, std::span<const std::uint8_t>& contents) const noexcept;
+        std::string_view path, std::span<const std::uint8_t>& contents) const;
 
 private:
     [[nodiscard]] PspIsoStatus find_entry(
