@@ -30,8 +30,40 @@ ctest --test-dir build/native --output-on-failure
 - PRX relocations, imports/exports, module startup, VFPU and coprocessor execution. PBP parsing does not implement PRX decryption or compression handling.
 - Complete exception behavior.
 - MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
-- PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
+- PSP system software/HLE services, module loading, media formats, audio, and controller devices.
+- The graphics engine backend covers a documented subset only (see below): no lighting, morph targets, bone weights, splines/beziers, fog, dithering, swizzled textures, texture filtering, or GE texture transfers.
 - Save data, networking, firmware/content management, and game compatibility.
+
+## Graphics engine (GE)
+
+`emulators/psp/ge` is a software GE backend: a display-list processor plus a
+rasterizer that writes into the VRAM framebuffer. It is deliberately explicit
+about what it does and does not cover.
+
+Implemented:
+
+- Display-list execution: NOP, VADDR, PRIM, JUMP, CALL, RET, END, FINISH,
+  SIGNAL, and register writes for the supported state set. Anything outside the
+  subset stops the list with a reported status and stop command instead of
+  desynchronising silently.
+- Primitives: points, lines, line strip, triangles, triangle strip, triangle
+  fan, sprites.
+- Vertex decoding for the common VTYPE layouts: u8/u16/float texture
+  coordinates, 5650/5551/4444 colours, s16 12.4 or float positions. Layouts that
+  need normals, bone weights, or morph targets are reported unsupported.
+- Rasterisation with scissor, depth test against the 16-bit z buffer, min/max z
+  clamping, alpha test, alpha blending (source/destination/fixed factors with
+  add, subtract, min, max, and abs-difference operations), flat and Gouraud
+  shading, and perspective-correct texture coordinates.
+- Framebuffer formats 5650, 5551, 4444, and 8888; textures 5650, 5551, 4444,
+  8888, CLUT4, and CLUT8 with the GE texture functions (modulate, decal, blend,
+  replace) and repeat/clamp wrapping.
+
+Not implemented: the vertex transform unit (vertex data is consumed as
+screen-space coordinates), lighting, fog, dithering, swizzled textures,
+bilinear/trilinear filtering, bezier/spline patches, indexed vertex streams,
+and GE texture transfers. Those report as unsupported rather than being
+approximated.
 
 ## Runtime integration
 

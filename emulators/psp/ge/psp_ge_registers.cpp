@@ -1,0 +1,266 @@
+#include "psp_ge_registers.h"
+
+#include <cmath>
+
+namespace vr::psp {
+namespace {
+
+[[nodiscard]] std::uint32_t expand5(std::uint32_t value) {
+    return (value << 3) | (value >> 2);
+}
+
+[[nodiscard]] std::uint32_t expand6(std::uint32_t value) {
+    return (value << 2) | (value >> 4);
+}
+
+} // namespace
+
+float ge_float24(std::uint32_t bits) noexcept {
+    const std::uint32_t sign = (bits >> 23) & 1u;
+    const std::uint32_t exponent = (bits >> 16) & 0x7Fu;
+    const std::uint32_t mantissa = bits & 0xFFFFu;
+
+    if (exponent == 0 && mantissa == 0) return 0.0f;
+    if (exponent == 0x7Fu) return 0.0f; // Inf/NaN do not occur in valid streams.
+
+    const float magnitude = std::ldexp(1.0f + static_cast<float>(mantissa) / 65536.0f,
+                                       static_cast<int>(exponent) - 63);
+    return sign != 0 ? -magnitude : magnitude;
+}
+
+std::uint32_t ge_decode_color(std::uint32_t raw, GePixelFormat format) noexcept {
+    switch (format) {
+    case GePixelFormat::Rgb565: {
+        const std::uint32_t r = expand5((raw >> 11) & 0x1Fu);
+        const std::uint32_t g = expand6((raw >> 5) & 0x3Fu);
+        const std::uint32_t b = expand5(raw & 0x1Fu);
+        return 0xFF000000u | (r << 16) | (g << 8) | b;
+    }
+    case GePixelFormat::Rgba5551: {
+        const std::uint32_t r = expand5((raw >> 11) & 0x1Fu);
+        const std::uint32_t g = expand5((raw >> 6) & 0x1Fu);
+        const std::uint32_t b = expand5((raw >> 1) & 0x1Fu);
+        const std::uint32_t a = (raw & 1u) != 0 ? 0xFFu : 0x00u;
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+    case GePixelFormat::Rgba4444: {
+        const std::uint32_t r = (raw >> 12) & 0xFu;
+        const std::uint32_t g = (raw >> 8) & 0xFu;
+        const std::uint32_t b = (raw >> 4) & 0xFu;
+        const std::uint32_t a = raw & 0xFu;
+        return ((a * 17u) << 24) | ((r * 17u) << 16) | ((g * 17u) << 8) | (b * 17u);
+    }
+    case GePixelFormat::Rgba8888:
+    default:
+        return raw & 0xFFFFFFFFu;
+    }
+}
+
+std::uint32_t ge_encode_color(std::uint32_t argb, GePixelFormat format) noexcept {
+    const std::uint32_t r = (argb >> 16) & 0xFFu;
+    const std::uint32_t g = (argb >> 8) & 0xFFu;
+    const std::uint32_t b = argb & 0xFFu;
+    const std::uint32_t a = (argb >> 24) & 0xFFu;
+
+    switch (format) {
+    case GePixelFormat::Rgb565:
+        return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    case GePixelFormat::Rgba5551:
+        return ((r >> 3) << 11) | ((g >> 3) << 6) | ((b >> 3) << 1) | (a >= 0x80u ? 1u : 0u);
+    case GePixelFormat::Rgba4444:
+        return ((r >> 4) << 12) | ((g >> 4) << 8) | ((b >> 4) << 4) | (a >> 4);
+    case GePixelFormat::Rgba8888:
+    default:
+        return argb & 0xFFFFFFFFu;
+    }
+}
+
+bool GeState::write_command(GeCommand command, std::uint32_t argument) {
+    switch (command) {
+    case GeCommand::FrameBufPtr:
+        frame_address = argument;
+        return true;
+    case GeCommand::FrameBufWidth:
+        // Low 10 bits are the stride in pixels, bits 16-23 the address high bits.
+        frame_stride = static_cast<std::uint16_t>(argument & 0x3FFu);
+        return true;
+    case GeCommand::FrameBufPixFormat:
+        frame_format = static_cast<GePixelFormat>(argument & 0x3u);
+        return true;
+    case GeCommand::ZBufPtr:
+        depth_address = argument;
+        return true;
+    case GeCommand::ZBufWidth:
+        depth_stride = static_cast<std::uint16_t>(argument & 0x3FFu);
+        return true;
+    case GeCommand::Scissor1:
+        scissor_left = static_cast<int>(argument & 0x3FFu);
+        scissor_top = static_cast<int>((argument >> 10) & 0x3FFu);
+        return true;
+    case GeCommand::Scissor2:
+        scissor_right = static_cast<int>(argument & 0x3FFu);
+        scissor_bottom = static_cast<int>((argument >> 10) & 0x3FFu);
+        return true;
+    case GeCommand::MinZ:
+        min_z = static_cast<std::uint16_t>(argument & 0xFFFFu);
+        return true;
+    case GeCommand::MaxZ:
+        max_z = static_cast<std::uint16_t>(argument & 0xFFFFu);
+        return true;
+    case GeCommand::OffsetX:
+        offset_x = static_cast<std::int8_t>(argument >> 16);
+        return true;
+    case GeCommand::OffsetY:
+        offset_y = static_cast<std::int8_t>(argument >> 16);
+        return true;
+    case GeCommand::Origin:
+        origin = argument;
+        return true;
+    case GeCommand::Base:
+        base = argument;
+        return true;
+    case GeCommand::VertexType:
+        vertex_type = argument;
+        return true;
+    case GeCommand::ShadeMode:
+        shade_mode = argument & 1u;
+        return true;
+    case GeCommand::Cull:
+        cull_mode = argument & 3u;
+        return true;
+    case GeCommand::CullFaceEnable:
+        cull_face_enabled = argument != 0;
+        return true;
+    case GeCommand::LightingEnable:
+        lighting_enabled = argument != 0;
+        return true;
+    case GeCommand::ReverseNormal:
+        reverse_normal = argument != 0;
+        return true;
+    case GeCommand::TextureMapEnable:
+        texture_enabled = argument != 0;
+        return true;
+    case GeCommand::TexFormat:
+        texture_format = static_cast<GeTextureFormat>(argument & 0xFu);
+        return true;
+    case GeCommand::TexAddr0:
+        texture_address = argument & 0xFFFFFFu;
+        return true;
+    case GeCommand::TexBufWidth0:
+        texture_stride = static_cast<std::uint16_t>(argument & 0x3FFu);
+        return true;
+    case GeCommand::TexSize0:
+        texture_width = static_cast<int>((argument & 0xFFu) + 1u);
+        texture_height = static_cast<int>(((argument >> 8) & 0xFFu) + 1u);
+        return true;
+    case GeCommand::ClutAddr:
+        clut_address = (clut_address & 0xFF000000u) | (argument & 0xFFFFFFu);
+        return true;
+    case GeCommand::ClutAddrUpper:
+        clut_address = (clut_address & 0x00FFFFFFu) | ((argument & 0xFFu) << 24);
+        return true;
+    case GeCommand::ClutFormat:
+        clut_format = argument;
+        return true;
+    case GeCommand::TexMode:
+        texture_swizzle = ((argument >> 1) & 1u) != 0;
+        return true;
+    case GeCommand::TexFunc:
+        texture_func_mode = argument & 0x3u;
+        return true;
+    case GeCommand::TexEnvColor:
+        texture_env_color = argument & 0xFFFFFFu;
+        return true;
+    case GeCommand::TexWrap:
+        texture_wrap = argument;
+        return true;
+    case GeCommand::TexFilter:
+        texture_filter = argument;
+        return true;
+    case GeCommand::TexScaleU:
+        texture_scale_u = ge_float24(argument);
+        return true;
+    case GeCommand::TexScaleV:
+        texture_scale_v = ge_float24(argument);
+        return true;
+    case GeCommand::TexOffsetU:
+        texture_offset_u = ge_float24(argument);
+        return true;
+    case GeCommand::TexOffsetV:
+        texture_offset_v = ge_float24(argument);
+        return true;
+    case GeCommand::AlphaBlendEnable:
+        alpha_blend_enabled = argument != 0;
+        return true;
+    case GeCommand::BlendMode:
+        blend_mode = argument;
+        return true;
+    case GeCommand::BlendFixedA:
+        blend_fixed_a = argument & 0xFFFFFFu;
+        return true;
+    case GeCommand::BlendFixedB:
+        blend_fixed_b = argument & 0xFFFFFFu;
+        return true;
+    case GeCommand::AlphaTestEnable:
+        alpha_test_enabled = argument != 0;
+        return true;
+    case GeCommand::AlphaTest:
+        alpha_test = argument;
+        return true;
+    case GeCommand::ZTestEnable:
+        z_test_enabled = argument != 0;
+        return true;
+    case GeCommand::ZTest:
+        z_test = argument;
+        return true;
+    case GeCommand::ZWriteDisable:
+        z_write_disabled = argument != 0;
+        return true;
+    case GeCommand::ColorTestEnable:
+        color_test_enabled = argument != 0;
+        return true;
+    case GeCommand::ColorTest:
+        color_test = argument;
+        return true;
+    case GeCommand::ColorRef:
+        color_ref = argument & 0xFFFFFFu;
+        return true;
+    case GeCommand::ColorTestMask:
+        color_test_mask = argument & 0xFFFFFFu;
+        return true;
+    case GeCommand::ClearMode:
+        clear_mode = argument != 0;
+        return true;
+    case GeCommand::DitherEnable:
+        dither_enabled = argument != 0;
+        return true;
+    default:
+        return false;
+    }
+}
+
+GeBlendFactor GeState::blend_source_factor() const noexcept {
+    return static_cast<GeBlendFactor>(blend_mode & 0xFu);
+}
+
+GeBlendFactor GeState::blend_destination_factor() const noexcept {
+    return static_cast<GeBlendFactor>((blend_mode >> 4) & 0xFu);
+}
+
+GeBlendOp GeState::blend_operation() const noexcept {
+    return static_cast<GeBlendOp>((blend_mode >> 8) & 0x7u);
+}
+
+GeTextureFunction GeState::texture_function() const noexcept {
+    return static_cast<GeTextureFunction>(texture_func_mode & 0x3u);
+}
+
+GeCompareFunction GeState::alpha_test_function() const noexcept {
+    return static_cast<GeCompareFunction>((alpha_test >> 8) & 0x7u);
+}
+
+GeCompareFunction GeState::z_test_function() const noexcept {
+    return static_cast<GeCompareFunction>((z_test >> 8) & 0x7u);
+}
+
+} // namespace vr::psp

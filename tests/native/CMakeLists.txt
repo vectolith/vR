@@ -87,3 +87,13 @@ target_compile_features(vr_psp_iso9660_tests PRIVATE cxx_std_20)
 target_compile_options(vr_psp_iso9660_tests PRIVATE -Wall -Wextra -Wpedantic)
 
 add_test(NAME vr_psp_iso9660_tests COMMAND vr_psp_iso9660_tests)
+
+add_executable(vr_psp_ge_tests
+    psp_ge_tests.cpp
+)
+
+target_link_libraries(vr_psp_ge_tests PRIVATE vr_psp_ge)
+target_compile_features(vr_psp_ge_tests PRIVATE cxx_std_20)
+target_compile_options(vr_psp_ge_tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME vr_psp_ge_tests COMMAND vr_psp_ge_tests)
