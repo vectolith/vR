@@ -18,7 +18,7 @@ vR is a unified emulation console application. The Android application foundatio
 
 ## Current limitations
 
-The PSP implementation remains an early subsystem and is not registered as a playable core. It now has a partial Allegrex integer interpreter and a mapped 32 MiB RAM, 2 MiB VRAM, and 16 KiB scratchpad bus with KSEG aliases. It still cannot boot or run PSP games. VFPU, complete Allegrex coverage, MMIO, cache behavior, interrupts, timers, DMA, system services, graphics, audio, media loading, and game execution remain unimplemented. The core registry is available, but no production emulator core is registered. Imported files cannot be launched.
+The PSP implementation remains an early subsystem and is not registered as a playable core. It now has a partial Allegrex integer interpreter, a mapped 32 MiB RAM / 2 MiB VRAM / 16 KiB scratchpad bus with KSEG aliases, and a validated ELF32 little-endian MIPS PT_LOAD loader with BSS initialization. Native tests execute a synthetic ELF entry point through the CPU. It still cannot boot or run PSP games. VFPU, complete Allegrex coverage, PRX relocations/imports/exports, PSP module startup and HLE services, MMIO, cache behavior, interrupts, timers, DMA, graphics, audio, media loading, and game compatibility remain unimplemented. The core registry is available, but no production emulator core is registered. Imported files cannot be launched.
 
 ## Console targets
 
