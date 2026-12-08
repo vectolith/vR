@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <limits>
+#include <utility>
 
 namespace vr::psp {
 namespace {
@@ -166,7 +166,7 @@ PspIsoStatus PspIso9660Image::list_directory(
 }
 
 PspIsoStatus PspIso9660Image::read_file(
-    std::string_view path, std::span<const std::uint8_t>& contents) const noexcept {
+    std::string_view path, std::span<const std::uint8_t>& contents) const {
     contents = {};
     PspIsoEntry file{};
     const auto status = find_entry(path, file);
