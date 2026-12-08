@@ -1,0 +1,40 @@
+# PSP Emulator Development
+
+## Current status
+
+The PSP CPU work is an early Allegrex/MIPS interpreter foundation. It is not a complete PSP emulator and cannot boot or run PSP games.
+
+The interpreter is currently linked into the Android native runtime build. Its host-native tests are built from the repository root:
+
+```bash
+cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
+cmake --build build/native --parallel
+ctest --test-dir build/native --output-on-failure
+```
+
+## Implemented instruction subset
+
+- Integer arithmetic: ADD, ADDI, ADDU, ADDIU, SUB, SUBU.
+- Logical operations: AND, ANDI, OR, ORI, XOR, XORI, NOR.
+- Shifts: SLL, SRL, SRA.
+- Comparisons: SLT, SLTU, SLTI, SLTIU.
+- Control flow: J, JAL, JR, JALR, BEQ, BNE, BLEZ, BGTZ.
+- Memory: LB, LBU, LH, LHU, LW, SB, SH, SW.
+- Register zero enforcement, little-endian test memory, alignment/range faults, signed overflow faults, and branch delay-slot handling.
+
+## Not implemented
+
+- Full Allegrex instruction coverage and PSP-specific extensions.
+- VFPU and coprocessor execution.
+- HI/LO multiply/divide instructions and complete exception behavior.
+- PSP virtual/physical memory map, MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
+- PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
+- Save data, networking, firmware/content management, and game compatibility.
+
+## Correctness requirements
+
+Extend instruction coverage with reference-derived test vectors and tests for each instruction's operand, result, flags/exceptions, and PC behavior. Add property tests for register zero, arithmetic wrap/overflow, memory alignment, and branch-delay behavior. Do not connect a title-launch UI to this component until the full required machine and system-service paths exist.
+
+## Integration direction
+
+PPSSPP is a potential upstream PSP implementation, but it is not currently vendored or linked. Before adopting it, pin an exact upstream revision and complete the GPL-2.0-or-later and dependency-license review. The project must explicitly choose a license/distribution model compatible with the integration.
