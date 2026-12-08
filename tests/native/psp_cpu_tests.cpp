@@ -193,6 +193,24 @@ void test_variable_shifts() {
     expect(cpu.reg(5) == 0xE0000000u, "SRAV result");
 }
 
+
+void test_cpu_executes_from_psp_memory_map() {
+    PspMemory memory;
+    MipsCpu cpu(memory);
+    expect(cpu.load_words(PspMemory::kRamBase, {
+        i_type(0x09, 0, 1, 42),          // addiu r1, zero, 42
+        i_type(0x2B, 2, 1, 0),           // sw r1, 0(r2)
+        i_type(0x23, 2, 3, 0)            // lw r3, 0(r2)
+    }), "load code into PSP main RAM");
+    cpu.reset(0x88000000u);              // cached alias of main RAM
+    cpu.set_reg(2, PspMemory::kRamBase + 0x100u);
+    for (int i = 0; i < 3; ++i) expect(cpu.step() == CpuFault::None, "execute from mapped PSP RAM");
+    expect(cpu.reg(3) == 42u, "CPU load/store uses PSP memory bus");
+    std::uint32_t value = 0;
+    expect(memory.read_u32(0xA8000100u, value) && value == 42u,
+           "CPU write visible through uncached RAM alias");
+}
+
 void test_signed_overflow() {
     MipsCpu cpu(256);
     cpu.set_reg(1, 0x7FFFFFFFu);
@@ -211,6 +229,7 @@ int main() {
     test_unsigned_multiply();
     test_regimm_branches_and_link();
     test_variable_shifts();
+    test_cpu_executes_from_psp_memory_map();
     test_untaken_branch_still_has_delay_slot();
     test_control_transfer_in_delay_slot();
 
