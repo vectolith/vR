@@ -92,3 +92,8 @@ The first release candidate is Android PSP-focused. Do not show PS3/PS4/PS5 entr
 - [ ] Launch and validate legally obtained PSP homebrew/test content on Android devices.
 
 The native CPU test executable was built locally with CMake/GCC and passed its current test suite. The Android Gradle build has not yet been verified in CI; the repository workflow is configured, but no GitHub Actions run was returned during this session.
+
+
+### CI checkpoint — 2026-12-08
+
+The first observed Android workflow run (#24) failed before build steps. The setup action attempted to install the obsolete Android SDK package `tools` and stopped before native CMake tests or APK assembly. The workflow now overrides the action's default package list and requests `platform-tools` only. A subsequent run for the corrected workflow commit has not yet appeared in the Actions run lookup, so Android build status remains unverified.
