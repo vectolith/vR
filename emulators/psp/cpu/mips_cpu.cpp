@@ -175,6 +175,41 @@ CpuFault MipsCpu::step() {
         case 0x03: set_reg(rd, static_cast<std::uint32_t>(static_cast<std::int32_t>(rhs) >> shamt)); break; // SRA
         case 0x08: branch_to(lhs, executing_delay_slot); break; // JR
         case 0x09: set_reg(rd, current_pc + 8u); branch_to(lhs, executing_delay_slot); break; // JALR
+        case 0x0A: if (rhs == 0u) set_reg(rd, lhs); break; // MOVZ
+        case 0x0B: if (rhs != 0u) set_reg(rd, lhs); break; // MOVN
+        case 0x10: set_reg(rd, hi_); break; // MFHI
+        case 0x11: hi_ = lhs; break; // MTHI
+        case 0x12: set_reg(rd, lo_); break; // MFLO
+        case 0x13: lo_ = lhs; break; // MTLO
+        case 0x18: { // MULT
+            const auto product = static_cast<std::int64_t>(std::bit_cast<std::int32_t>(lhs)) *
+                                 static_cast<std::int64_t>(std::bit_cast<std::int32_t>(rhs));
+            const auto bits = std::bit_cast<std::uint64_t>(product);
+            lo_ = static_cast<std::uint32_t>(bits);
+            hi_ = static_cast<std::uint32_t>(bits >> 32u);
+            break;
+        }
+        case 0x19: { // MULTU
+            const auto product = static_cast<std::uint64_t>(lhs) * static_cast<std::uint64_t>(rhs);
+            lo_ = static_cast<std::uint32_t>(product);
+            hi_ = static_cast<std::uint32_t>(product >> 32u);
+            break;
+        }
+        case 0x1A: { // DIV; result is architecturally undefined for zero divisor and INT_MIN / -1
+            const auto dividend = std::bit_cast<std::int32_t>(lhs);
+            const auto divisor = std::bit_cast<std::int32_t>(rhs);
+            if (divisor != 0 && !(dividend == std::numeric_limits<std::int32_t>::min() && divisor == -1)) {
+                lo_ = static_cast<std::uint32_t>(dividend / divisor);
+                hi_ = static_cast<std::uint32_t>(dividend % divisor);
+            }
+            break;
+        }
+        case 0x1B: // DIVU; result is architecturally undefined for zero divisor
+            if (rhs != 0u) {
+                lo_ = lhs / rhs;
+                hi_ = lhs % rhs;
+            }
+            break;
         case 0x20: { // ADD
             std::int32_t result = 0;
             if (add_overflow(static_cast<std::int32_t>(lhs), static_cast<std::int32_t>(rhs), result)) fault_ = CpuFault::ArithmeticOverflow;
