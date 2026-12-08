@@ -99,6 +99,15 @@ int main() {
     expect(iso.read_file("MISSING.BIN",contents)==PspIsoStatus::NotFound,
            "report missing file");
 
+    auto invalid_extent=image;
+    const auto psp_game_record=20u*PspIso9660Image::kSectorSize+68u;
+    for(unsigned i=0;i<4;++i) invalid_extent[psp_game_record+2u+i]=0xFFu;
+    PspIso9660Image out_of_range;
+    expect(out_of_range.open(invalid_extent)==PspIsoStatus::Ok,"open ISO with child extent to test lazy bounds");
+    std::vector<PspIsoEntry> invalid_children;
+    expect(out_of_range.list_directory("PSP_GAME",invalid_children)==PspIsoStatus::OutOfRange,
+           "reject directory extent outside image bounds");
+
     auto invalid=image;
     invalid[16u*PspIso9660Image::kSectorSize+1]='X';
     PspIso9660Image bad;
