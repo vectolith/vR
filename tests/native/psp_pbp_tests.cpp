@@ -9,7 +9,7 @@ using namespace vr::psp;
 namespace {
 int failures = 0;
 void expect(bool condition, const char* message) {
-    if (!condition) { std::cerr << "FAIL: " << message << '\\n'; ++failures; }
+    if (!condition) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
 }
 void put32(std::vector<std::uint8_t>& bytes, std::size_t offset, std::uint32_t value) {
     for (std::uint32_t i = 0; i < 4; ++i)
@@ -57,9 +57,9 @@ int main() {
            "reject truncated PBP header");
 
     if (failures != 0) {
-        std::cerr << failures << " PBP parser test(s) failed\\n";
+        std::cerr << failures << " PBP parser test(s) failed\n";
         return EXIT_FAILURE;
     }
-    std::cout << "All PSP PBP parser tests passed\\n";
+    std::cout << "All PSP PBP parser tests passed\n";
     return EXIT_SUCCESS;
 }
