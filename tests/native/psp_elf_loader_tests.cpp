@@ -59,6 +59,11 @@ int main() {
     expect(memory.read_u32(PspMemory::kRamBase + 4u, word) && word == 0,
            "ELF BSS is zero initialized");
 
+    auto non_executable = make_elf();
+    put32(non_executable, 76, 4);
+    expect(loader.load(non_executable, memory, result) == PspElfLoadStatus::EntryPointNotLoaded,
+           "entry point must be inside executable segment");
+
     auto bad_machine = make_elf();
     put16(bad_machine, 18, 3);
     expect(loader.load(bad_machine, memory, result) == PspElfLoadStatus::UnsupportedMachine,
