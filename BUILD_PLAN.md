@@ -82,13 +82,13 @@ The first release candidate is Android PSP-focused. Do not show PS3/PS4/PS5 entr
 - [x] Android Gradle application module and Compose dashboard.
 - [x] SAF-based game-file selection and persisted URI library.
 - [x] JNI bridge and native runtime bootstrap.
-- [x] Initial versioned C ABI declarations.
+- [x] Versioned C ABI for core descriptors, callback tables, registration, enumeration, and sessions.
 - [x] PSP integer CPU interpreter subset and host-native CMake test executable.
 - [x] Android native build links the PSP CPU library.
 - [ ] Complete Allegrex instruction coverage and exception model.
 - [ ] Implement PSP memory map, MMIO, interrupts, timers, DMA, and scheduler.
 - [ ] Implement PSP system services, graphics, audio, and media loading.
-- [ ] Register a complete PSP core through the core API.
+- [x] Implement and test generic core registry and session lifecycle with a mock core.\n- [ ] Register a complete PSP core through the core API.
 - [ ] Launch and validate legally obtained PSP homebrew/test content on Android devices.
 
 The native CPU test executable was built locally with CMake/GCC and passed its current test suite. The Android Gradle build has not yet been verified in CI; the repository workflow is configured, but no GitHub Actions run was returned during this session.
@@ -97,3 +97,20 @@ The native CPU test executable was built locally with CMake/GCC and passed its c
 ### CI checkpoint — 2026-12-08
 
 The first observed Android workflow run (#24) failed before build steps. The setup action attempted to install the obsolete Android SDK package `tools` and stopped before native CMake tests or APK assembly. The workflow now overrides the action's default package list and requests `platform-tools` only. A subsequent run for the corrected workflow commit has not yet appeared in the Actions run lookup, so Android build status remains unverified.
+
+
+### Runtime implementation checkpoint — 2026-12-08
+
+The runtime has moved beyond a bootstrap-only API. The portable `engine/runtime` library now provides:
+- Versioned core descriptors and callback tables with ABI/struct-size validation.
+- Duplicate-ID rejection and deterministic core enumeration.
+- Session creation against registered cores.
+- Explicit content-load, start, pause, resume, stop, and destroy operations.
+- Guarded session state transitions and callback-failure propagation.
+- Host-native mock-core tests for registration, lookup, lifecycle order, and invalid transitions.
+
+Android JNI links this same portable runtime library, avoiding a separate Android-only implementation. The PSP CPU interpreter remains unregistered because it is not a complete emulator core.
+
+### Android CI diagnosis
+
+The previous Android CI run passed Android SDK setup, native compilation, and the PSP CPU test, then failed during Gradle dependency validation. Compose BOM `2026.09.00` selected Compose 1.12.1, which requires AGP 9.1 and compileSdk 37. The app uses AGP 8.11.1 and compileSdk 36, so the BOM is pinned back to `2025.10.01` to keep the dependency graph compatible with the existing toolchain. The latest CI run is validating this change together with the new runtime tests.
