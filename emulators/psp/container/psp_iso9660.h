@@ -29,6 +29,9 @@ struct PspIsoEntry {
 
 class PspIso9660Image {
 public:
+    // The current reader is a zero-copy view over a caller-owned memory image.
+    // The backing bytes must outlive this object; production storage adapters
+    // should provide random-access reads instead of copying large disc images.
     static constexpr std::uint32_t kSectorSize = 2048;
 
     [[nodiscard]] PspIsoStatus open(std::span<const std::uint8_t> image);
