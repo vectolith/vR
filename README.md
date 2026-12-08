@@ -1,51 +1,43 @@
 # vR
 
-**vR** is a unified, multi-platform emulation console application: one console-style interface, one game library and launcher, and independently implemented or integrated emulator cores.
+vR is a unified emulation console application. The Android app foundation is in place; emulator cores are not yet implemented.
 
-**Initial platform:** Android. **Console targets:** PSP, PS3, PS4, PS5. These are project targets, not claims of current compatibility or playable support.
+## Implemented foundation
 
-## Product principles
+- Android application module using Kotlin and Jetpack Compose.
+- Console-style dashboard.
+- Game-file selection through Android's Storage Access Framework.
+- Persistent local library of document references. Source files are not copied or modified.
+- Native C++ runtime bootstrap connected through JNI.
+- Initial versioned C ABI and Android CI build workflow.
 
-- Android-first delivery, with Windows, Linux, macOS, and iOS as separately validated platform tracks.
-- One application shell and shared services; independent console-specific emulator cores.
-- Hardware capability detection and evidence-based compatibility labels.
-- Local-first library and save management.
-- No bundling or redistribution of commercial games, proprietary firmware, or console keys.
-- Auditable upstream integrations, reproducible builds, and license compliance.
+**Current runtime state:** zero registered emulator cores. Importing a game file does not mean it can be launched.
 
-## Console strategy
+## Console targets
 
-| System | Architecture direction | Priority |
+| Console | Status | Direction |
 |---|---|---|
-| PSP | Allegrex/MIPS, VFPU, PSP Graphics Engine | First production core |
-| PS3 | Cell PPU/SPU and RSX | Advanced feasibility and prototype |
-| PS4 | AMD x86-64 and GCN-derived graphics | Advanced feasibility and prototype |
-| PS5 | AMD Zen 2 and RDNA 2-derived graphics | Research-only until proven |
+| PSP | Not implemented | First production core |
+| PS3 | Research / feasibility | Later |
+| PS4 | Research / feasibility | Later |
+| PS5 | Research only | Long-term |
 
-PS3, PS4, and PS5 emulation are substantial engineering projects. Device support is capability-dependent; Android support must not be promised without working prototypes and repeatable tests.
+Android is first. Windows, Linux, macOS, and iOS are later platform tracks subject to separate feasibility and compatibility testing.
 
-## Documentation
+## Build
 
-- [Product specification](SPECIFICATION.md)
-- [System architecture](ARCHITECTURE.md)
-- [Roadmap](ROADMAP.md)
-- [Engineering build plan](BUILD_PLAN.md)
-- [Licensing and content policy](LICENSING.md)
-- [Compatibility and benchmark policy](COMPATIBILITY.md)
-- [Architecture decision records](docs/adr/)
+Requirements: JDK 17, Android SDK platform 36, Android NDK 27.2.12479018, CMake 3.22.1, Gradle 8.13.
 
-## Initial delivery sequence
+```bash
+gradle --no-daemon :app:assembleDebug
+```
 
-1. Repository foundation, CI, architecture decisions, license inventory.
-2. Android shell, library, controller configuration, and native runtime bridge.
-3. Versioned core ABI, core registry, session lifecycle, diagnostics.
-4. PSP vertical slice and measured compatibility validation.
-5. PS3 and PS4 feasibility-gated development.
-6. PS5 research gate.
-7. Desktop and Apple platform tracks.
+APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Current status
+## Product direction
 
-This repository contains the initial product specification and engineering plan. It does not yet establish that an emulator core is implemented, that any game is compatible, or that any performance target has been met.
+The shared application owns library, input, session, saves, settings, diagnostics, and core discovery. Each console has an independent emulator core behind a versioned interface. PSP is first; PS3 and PS4 require feasibility gates; PS5 remains research-only.
 
-Users are responsible for ensuring they have the rights to use game, firmware, and other console-specific files they import. See [LICENSING.md](LICENSING.md).
+vR does not bundle games, firmware, BIOS files, encryption keys, or proprietary system software. Import only content you are legally entitled to use.
+
+See [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and [LICENSING.md](LICENSING.md).
