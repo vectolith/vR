@@ -4,7 +4,7 @@
 
 The PSP CPU work is an early Allegrex/MIPS interpreter foundation. It is not a complete PSP emulator and cannot boot or run PSP games.
 
-The interpreter is currently linked into the Android native runtime build. Its host-native tests are built from the repository root:
+The interpreter is currently linked into the Android native runtime build and can execute against the PSP memory map. Its host-native tests are built from the repository root:
 
 ```bash
 cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
@@ -20,7 +20,7 @@ ctest --test-dir build/native --output-on-failure
 - Shifts: SLL, SRL, SRA, SLLV, SRLV, SRAV.
 - Comparisons: SLT, SLTU, SLTI, SLTIU.
 - Control flow: J, JAL, JR, JALR, BEQ, BNE, BLEZ, BGTZ, BLTZ, BGEZ, BLTZAL, BGEZAL.
-- Memory: LB, LBU, LH, LHU, LW, SB, SH, SW.
+- Memory instructions: LB, LBU, LH, LHU, LW, SB, SH, SW.\n- Memory map: 32 MiB main RAM, 2 MiB VRAM, 16 KiB scratchpad, and KSEG0/KSEG1 cached/uncached aliases; the CPU can execute and load/store through this bus.
 - Register zero enforcement, little-endian test memory, alignment/range faults, signed overflow faults, and branch delay-slot handling, and HI/LO multiply/divide operations.
 
 ## Not implemented
@@ -28,7 +28,7 @@ ctest --test-dir build/native --output-on-failure
 - Full Allegrex instruction coverage and PSP-specific extensions.
 - VFPU and coprocessor execution.
 - HI/LO multiply/divide instructions and complete exception behavior.
-- PSP virtual/physical memory map, MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
+- MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
 - PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
 - Save data, networking, firmware/content management, and game compatibility.
 
