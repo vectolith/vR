@@ -23,8 +23,9 @@ Stages are evidence-gated. A screen, stub, or successful compile does not satisf
 **Exit:** mock core registers, validates, launches, pauses, resumes, stops, and reports failures reliably.
 
 ## M3 — PSP vertical slice
-- Complete PSP feasibility and upstream license review.
-- Implement or integrate CPU, memory, timing, graphics, audio, input, and system services.
+- Complete PSP upstream license review and PPSSPP integration spike.
+- Prefer a pinned PPSSPP HLE core behind the vR ABI if the license/distribution gate is approved; retain the in-house CPU subset as a test/reference subsystem.
+- Implement the host adapters for content, timing, graphics, audio, input, lifecycle, saves, and diagnostics.
 - Validate homebrew/test content before broader game testing.
 - Save support and benchmark/compatibility harness.
 **Exit:** repeatable PSP test suite passes on declared devices; no unsupported claims.
@@ -37,17 +38,19 @@ Stages are evidence-gated. A screen, stub, or successful compile does not satisf
 
 ## M5 — PS3 feasibility
 - Evaluate Cell PPU/SPU, RSX, and system requirements.
-- Audit candidate upstream projects and host feasibility.
+- Assess RPCS3 as the upstream candidate; prototype on supported desktop hosts only.
+- Audit exact revision, per-file and third-party licenses, and host feasibility.
 - Build a desktop feasibility prototype if Android is not viable.
 **Exit:** repeatable prototype and platform strategy, or documented no-go/research-only decision.
 
 ## M6 — PS4 feasibility
 - Evaluate x86-64 execution, graphics translation, system software, and host requirements.
-- Audit shadPS4 and relevant upstream work.
+- Assess shadPS4 as the upstream candidate; prototype on supported desktop hosts only.
 - Measure actual boot/execution on declared hardware.
 **Exit:** reproducible prototype plus legal, maintenance, and hardware review.
 
 ## M7 — PS5 research gate
+- Track KytyPS5 upstream architecture, build, and compatibility evidence.
 - Research public, lawful architecture information.
 - Define a minimal experimental target only if technically justified.
 - Evaluate dependencies, legal risks, and compute requirements.
