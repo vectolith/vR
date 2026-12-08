@@ -8,6 +8,7 @@ namespace {
 constexpr std::size_t kHeaderSize = 20;
 constexpr std::size_t kIndexEntrySize = 16;
 constexpr std::uint16_t kStringFormat = 0x0204;
+constexpr std::uint32_t kMaxSfoEntries = 4096u;
 
 bool read_u16(std::span<const std::uint8_t> bytes, std::size_t offset,
               std::uint16_t& value) noexcept {
@@ -56,6 +57,8 @@ PspSfoStatus PspSfoParser::parse(
         !read_u32(image, 8, key_table) ||
         !read_u32(image, 12, data_table) ||
         !read_u32(image, 16, count)) return PspSfoStatus::InvalidHeader;
+
+    if (count > kMaxSfoEntries) return PspSfoStatus::InvalidIndexTable;
 
     const std::uint64_t index_end = static_cast<std::uint64_t>(kHeaderSize) +
         static_cast<std::uint64_t>(count) * kIndexEntrySize;
