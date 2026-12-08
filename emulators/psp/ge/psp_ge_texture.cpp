@@ -1,5 +1,6 @@
 #include "psp_ge_texture.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "../memory/psp_memory.h"
@@ -46,6 +47,13 @@ int GeTextureSampler::wrap(int value, int limit, std::uint32_t mode) const noexc
         if (value < 0) return 0;
         if (value >= limit) return limit - 1;
         return value;
+    }
+    if (mode == 2u) {
+        // Mirrored wrap.
+        const int period = limit * 2;
+        int mirrored = value % period;
+        if (mirrored < 0) mirrored += period;
+        return mirrored < limit ? mirrored : period - mirrored - 1;
     }
     const int wrapped = value % limit;
     return wrapped < 0 ? wrapped + limit : wrapped;
@@ -113,15 +121,49 @@ std::uint32_t GeTextureSampler::sample(float u, float v) const noexcept {
     const auto width = static_cast<float>(state_.texture_width);
     const auto height = static_cast<float>(state_.texture_height);
 
-    float su = u * state_.texture_scale_u + state_.texture_offset_u;
-    float sv = v * state_.texture_scale_v + state_.texture_offset_v;
+    const float su = u * state_.texture_scale_u + state_.texture_offset_u;
+    const float sv = v * state_.texture_scale_v + state_.texture_offset_v;
 
-    auto x = static_cast<int>(std::floor(su * width));
-    auto y = static_cast<int>(std::floor(sv * height));
+    const float fx = su * width;
+    const float fy = sv * height;
 
-    x = wrap(x, state_.texture_width, state_.texture_wrap & 0x3u);
-    y = wrap(y, state_.texture_height, (state_.texture_wrap >> 8) & 0x3u);
-    return texel(x, y);
+    const std::uint32_t wrap_u = state_.texture_wrap & 0x3u;
+    const std::uint32_t wrap_v = (state_.texture_wrap >> 8) & 0x3u;
+
+    // Bit 0 of TexFilter selects bilinear filtering; 0 keeps nearest sampling.
+    if ((state_.texture_filter & 1u) == 0u) {
+        return texel(wrap(static_cast<int>(std::floor(fx)), state_.texture_width, wrap_u),
+                     wrap(static_cast<int>(std::floor(fy)), state_.texture_height, wrap_v));
+    }
+
+    // Bilinear: sample the four texels around the fragment centre.
+    const float px = fx - 0.5f;
+    const float py = fy - 0.5f;
+    const auto x0 = static_cast<int>(std::floor(px));
+    const auto y0 = static_cast<int>(std::floor(py));
+    const float tx = px - static_cast<float>(x0);
+    const float ty = py - static_cast<float>(y0);
+
+    const std::uint32_t c00 = texel(wrap(x0, state_.texture_width, wrap_u),
+                                    wrap(y0, state_.texture_height, wrap_v));
+    const std::uint32_t c10 = texel(wrap(x0 + 1, state_.texture_width, wrap_u),
+                                    wrap(y0, state_.texture_height, wrap_v));
+    const std::uint32_t c01 = texel(wrap(x0, state_.texture_width, wrap_u),
+                                    wrap(y0 + 1, state_.texture_height, wrap_v));
+    const std::uint32_t c11 = texel(wrap(x0 + 1, state_.texture_width, wrap_u),
+                                    wrap(y0 + 1, state_.texture_height, wrap_v));
+
+    const auto channel = [](std::uint32_t color, int shift) {
+        return static_cast<float>((color >> shift) & 0xFFu);
+    };
+    const auto bilinear = [&](int shift) {
+        const float top = channel(c00, shift) * (1.0f - tx) + channel(c10, shift) * tx;
+        const float bottom = channel(c01, shift) * (1.0f - tx) + channel(c11, shift) * tx;
+        const float value = top * (1.0f - ty) + bottom * ty;
+        return static_cast<std::uint32_t>(std::clamp(value + 0.5f, 0.0f, 255.0f));
+    };
+
+    return (bilinear(24) << 24) | (bilinear(16) << 16) | (bilinear(8) << 8) | bilinear(0);
 }
 
 } // namespace vr::psp

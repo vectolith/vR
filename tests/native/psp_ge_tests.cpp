@@ -227,6 +227,39 @@ int main() {
         expect(target.read_color(10, 54) == 0xFF0000FFu, "bottom-left texel sampled");
     }
 
+    {
+        PspMemory memory;
+        GeState state;
+        state.texture_format = GeTextureFormat::Rgba8888;
+        state.texture_width = 2;
+        state.texture_height = 2;
+        state.texture_stride = 2;
+        state.texture_address = 0x100000u;
+        state.texture_func_mode = 3u; // replace
+
+        const std::uint32_t base = PspMemory::kVramBase + 0x100000u;
+        memory.write_u32(base + 0, 0xFFFF0000u);
+        memory.write_u32(base + 4, 0xFF00FF00u);
+        memory.write_u32(base + 8, 0xFF0000FFu);
+        memory.write_u32(base + 12, 0xFFFFFFFFu);
+
+        GeTextureSampler sampler(memory, state);
+        expect(sampler.usable(), "sampler usable");
+
+        state.texture_filter = 0;
+        expect(sampler.sample(0.25f, 0.25f) == 0xFFFF0000u, "nearest hits the first texel");
+
+        state.texture_filter = 1;
+        const std::uint32_t filtered = sampler.sample(0.0f, 0.0f);
+        expect(near_channel(filtered, 16, 128, 3), "bilinear blends red");
+        expect(near_channel(filtered, 8, 128, 3), "bilinear blends green");
+        expect(near_channel(filtered, 0, 128, 3), "bilinear wraps into the neighbour row");
+
+        state.texture_filter = 0;
+        state.texture_wrap = 2u; // mirrored repeat on U
+        expect(sampler.sample(1.5f, 0.25f) == 0xFFFF0000u, "mirror wrap reflects back to column 0");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " GE tests failed\n";
         return EXIT_FAILURE;
