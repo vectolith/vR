@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "../memory/psp_memory.h"
+
 namespace vr::psp {
 
 enum class CpuFault : std::uint8_t {
@@ -20,6 +22,7 @@ enum class CpuFault : std::uint8_t {
 class MipsCpu {
 public:
     explicit MipsCpu(std::size_t memory_size = 2 * 1024 * 1024);
+    explicit MipsCpu(PspMemory& memory);
 
     void reset(std::uint32_t entry_point = 0);
     bool load_words(std::uint32_t address, const std::vector<std::uint32_t>& words);
@@ -46,6 +49,7 @@ private:
     void branch_to(std::uint32_t target, bool executing_delay_slot);
 
     std::vector<std::uint8_t> memory_;
+    PspMemory* bus_{nullptr};
     std::uint32_t registers_[32]{};
     std::uint32_t pc_{0};
     std::uint32_t next_pc_{4};
