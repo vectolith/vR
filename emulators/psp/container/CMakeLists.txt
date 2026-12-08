@@ -1,5 +1,6 @@
 add_library(vr_psp_container STATIC
     psp_pbp.cpp
+    psp_sfo.cpp
 )
 
 target_include_directories(vr_psp_container PUBLIC
