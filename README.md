@@ -13,12 +13,13 @@ vR is a unified emulation console application. The Android application foundatio
 - Session state machine: created, content loaded, running, paused, stopped, and faulted.
 - Host-native mock core tests for registry and session transitions.
 - PSP MIPS/Allegrex integer interpreter subset linked into the Android native runtime build.
-- Host-native CPU tests for arithmetic, memory, branch delay slots, alignment, and overflow.
+- Host-native CPU tests for arithmetic, signed operations, memory, branch delay slots, alignment, and overflow.
+- Validated PBP and PARAM.SFO parsers, raw-ELF homebrew loading, and a read-only ISO9660 image reader with nested file access.
 - GitHub Actions workflow for native tests and Android debug APK assembly.
 
 ## Current limitations
 
-The PSP implementation remains an early subsystem and is not registered as a playable core. It now has a partial Allegrex integer interpreter, a mapped 32 MiB RAM / 2 MiB VRAM / 16 KiB scratchpad bus with KSEG aliases, and a validated ELF32 little-endian MIPS PT_LOAD loader with BSS initialization. Native tests execute a synthetic ELF entry point through the CPU. It still cannot boot or run PSP games. The PBP path only accepts an unencrypted raw ELF in DATA.PSP; typical encrypted/compressed PRX payloads are not supported. VFPU, complete Allegrex coverage, PRX decryption/relocations/imports/exports, PSP module startup and HLE services, MMIO, cache behavior, interrupts, timers, DMA, graphics, audio, UMD/ISO/CSO loading, and game compatibility remain unimplemented. The core registry is available, but no production emulator core is registered. Imported files cannot be launched.
+The PSP implementation remains an early subsystem and is not registered as a playable core. It now has a partial Allegrex integer interpreter, a mapped 32 MiB RAM / 2 MiB VRAM / 16 KiB scratchpad bus with KSEG aliases, and a validated ELF32 little-endian MIPS PT_LOAD loader with BSS initialization. Native tests execute a synthetic ELF entry point through the CPU. It still cannot boot or run PSP games. The PBP path only accepts an unencrypted raw ELF in DATA.PSP; typical encrypted/compressed PRX payloads are not supported. VFPU, complete Allegrex coverage, PRX decryption/relocations/imports/exports, PSP module startup and HLE services, MMIO, cache behavior, interrupts, timers, DMA, graphics, audio, UMD mounting, CSO decompression, and ISO-backed executable loading, and game compatibility remain unimplemented. The core registry is available, but no production emulator core is registered. Imported files cannot be launched.
 
 ## Console targets
 
