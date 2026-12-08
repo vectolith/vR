@@ -25,6 +25,21 @@ namespace {
     }
 }
 
+// Swizzled textures are stored as 16-byte-wide, 8-row-tall tiles, laid out
+// left to right then top to bottom (the layout PPSSPP reproduces when it
+// uploads a swizzled texture).
+[[nodiscard]] std::uint32_t swizzled_texel_offset(int x, int y, int stride_texels,
+                                                 int bits_per_texel) noexcept {
+    const std::uint32_t byte_x =
+        (static_cast<std::uint32_t>(x) * static_cast<std::uint32_t>(bits_per_texel)) / 8u;
+    const std::uint32_t row_bytes =
+        (static_cast<std::uint32_t>(stride_texels) * static_cast<std::uint32_t>(bits_per_texel)) / 8u;
+    const std::uint32_t tiles_per_row = std::max<std::uint32_t>(1u, row_bytes / 16u);
+    const std::uint32_t tile =
+        (static_cast<std::uint32_t>(y) / 8u) * tiles_per_row + (byte_x / 16u);
+    return tile * 128u + (static_cast<std::uint32_t>(y) % 8u) * 16u + (byte_x % 16u);
+}
+
 } // namespace
 
 GeTextureSampler::GeTextureSampler(const PspMemory& memory, const GeState& state)
@@ -32,7 +47,6 @@ GeTextureSampler::GeTextureSampler(const PspMemory& memory, const GeState& state
 
 bool GeTextureSampler::usable() const noexcept {
     if (state_.texture_width <= 0 || state_.texture_height <= 0) return false;
-    if (state_.texture_swizzle) return false;
     return format_bits_per_texel(state_.texture_format) != 0;
 }
 
@@ -78,19 +92,24 @@ std::uint32_t GeTextureSampler::texel(int x, int y) const noexcept {
     const int stride = state_.texture_stride > 0 ? static_cast<int>(state_.texture_stride)
                                                  : state_.texture_width;
     const std::uint32_t base = resolve(state_.texture_address);
-    const auto row = static_cast<std::uint32_t>(y) * static_cast<std::uint32_t>(stride);
+    const int bits = format_bits_per_texel(state_.texture_format);
+    const std::uint32_t offset =
+        state_.texture_swizzle
+            ? swizzled_texel_offset(x, y, stride, bits)
+            : (static_cast<std::uint32_t>(y) * static_cast<std::uint32_t>(stride) +
+               static_cast<std::uint32_t>(x)) * static_cast<std::uint32_t>(bits) / 8u;
 
     switch (state_.texture_format) {
     case GeTextureFormat::Rgba8888: {
         std::uint32_t raw = 0;
-        (void)memory_.read_u32(base + (row + static_cast<std::uint32_t>(x)) * 4u, raw);
+        (void)memory_.read_u32(base + offset, raw);
         return raw;
     }
     case GeTextureFormat::Rgb565:
     case GeTextureFormat::Rgba5551:
     case GeTextureFormat::Rgba4444: {
         std::uint16_t raw = 0;
-        (void)memory_.read_u16(base + (row + static_cast<std::uint32_t>(x)) * 2u, raw);
+        (void)memory_.read_u16(base + offset, raw);
         return ge_decode_color(raw, state_.texture_format == GeTextureFormat::Rgb565
                                         ? GePixelFormat::Rgb565
                                         : (state_.texture_format == GeTextureFormat::Rgba5551
@@ -99,11 +118,11 @@ std::uint32_t GeTextureSampler::texel(int x, int y) const noexcept {
     }
     case GeTextureFormat::Clut8: {
         std::uint8_t index = 0;
-        (void)memory_.read_u8(base + row + static_cast<std::uint32_t>(x), index);
+        (void)memory_.read_u8(base + offset, index);
         return palette_entry(index);
     }
     case GeTextureFormat::Clut4: {
-        const std::uint32_t byte_offset = base + row + (static_cast<std::uint32_t>(x) / 2u);
+        const std::uint32_t byte_offset = base + offset;
         std::uint8_t packed = 0;
         (void)memory_.read_u8(byte_offset, packed);
         const std::uint32_t index =

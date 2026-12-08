@@ -276,6 +276,30 @@ int main() {
     }
 
     {
+        PspMemory memory;
+        GeState state;
+        state.texture_format = GeTextureFormat::Rgba8888;
+        state.texture_width = 8;
+        state.texture_height = 8;
+        state.texture_stride = 8;
+        state.texture_address = 0x1F0000u;
+        state.texture_func_mode = 3u;
+        state.texture_swizzle = true;
+
+        const std::uint32_t base = PspMemory::kVramBase + 0x1F0000u;
+        memory.write_u32(base + 0u, 0xFFFF0000u);   // texel (0,0) of the first tile
+        memory.write_u32(base + 128u, 0xFF00FF00u); // texel (4,0): second 16-byte tile
+
+        GeTextureSampler sampler(memory, state);
+        expect(sampler.usable(), "swizzled sampler usable");
+        expect(sampler.sample(0.0625f, 0.0625f) == 0xFFFF0000u, "swizzled texel 0");
+        expect(sampler.sample(0.5625f, 0.0625f) == 0xFF00FF00u, "swizzled texel crosses the tile");
+
+        state.texture_swizzle = false;
+        expect(sampler.sample(0.5625f, 0.0625f) != 0xFF00FF00u, "linear layout differs from swizzled");
+    }
+
+    {
         GeState state;
         const std::uint32_t one = 0x3F0000u;
         const std::uint32_t zero = 0u;

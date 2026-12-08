@@ -64,10 +64,11 @@ Implemented:
   shading, and perspective-correct texture coordinates.
 - Framebuffer formats 5650, 5551, 4444, and 8888; textures 5650, 5551, 4444,
   8888, CLUT4, and CLUT8 with the GE texture functions (modulate, decal, blend,
-  replace) and repeat/clamp wrapping.
+  replace), repeat/clamp/mirror wrapping, nearest and bilinear filtering, and
+  both linear and 16-byte/8-row swizzled layouts.
 
-Not implemented: lighting and normals, fog, dithering, swizzled texture
-layouts, bezier/spline patches, skinning, and GE texture transfers. Those
+Not implemented: lighting and normals, fog, dithering, compressed (DXT)
+textures, bezier/spline patches, skinning, and GE texture transfers. Those
 report as unsupported rather than being approximated.
 
 ## Runtime integration
