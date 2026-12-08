@@ -310,14 +310,14 @@ CpuFault MipsCpu::step() {
     case 0x24: // LBU
         address = lhs + static_cast<std::uint32_t>(signed_immediate);
         if (!read_u8(address, byte)) fault_ = CpuFault::DataOutOfRange;
-        else set_reg(rt, opcode == 0x20 ? static_cast<std::uint32_t>(std::bit_cast<std::int32_t>(static_cast<std::int8_t>(byte))) : byte);
+        else set_reg(rt, opcode == 0x20 ? static_cast<std::uint32_t>(static_cast<std::int32_t>(std::bit_cast<std::int8_t>(byte))) : byte);
         break;
     case 0x21: // LH
     case 0x25: // LHU
         address = lhs + static_cast<std::uint32_t>(signed_immediate);
         if ((address & 1u) != 0u) fault_ = CpuFault::MisalignedData;
         else if (!read_u16(address, half)) fault_ = CpuFault::DataOutOfRange;
-        else set_reg(rt, opcode == 0x21 ? static_cast<std::uint32_t>(std::bit_cast<std::int32_t>(static_cast<std::int16_t>(half))) : half);
+        else set_reg(rt, opcode == 0x21 ? static_cast<std::uint32_t>(static_cast<std::int32_t>(std::bit_cast<std::int16_t>(half))) : half);
         break;
     case 0x23: // LW
         address = lhs + static_cast<std::uint32_t>(signed_immediate);
