@@ -61,7 +61,7 @@ std::uint64_t byte_offset(const PspIsoEntry& entry) {
 }
 } // namespace
 
-PspIsoStatus PspIso9660Image::open(std::span<const std::uint8_t> image) noexcept {
+PspIsoStatus PspIso9660Image::open(std::span<const std::uint8_t> image) {
     image_ = {};
     root_ = {};
     opened_ = false;
@@ -112,7 +112,7 @@ PspIsoStatus PspIso9660Image::read_directory(
             cursor = std::min(next_sector, bytes.size());
             continue;
         }
-        if (record_length > bytes.size() - cursor) return PspIsoStatus::InvalidDirectoryRecord;
+        if (record_length > bytes.size() - cursor ||\n            record_length > kSectorSize - (cursor % kSectorSize)) {\n            return PspIsoStatus::InvalidDirectoryRecord;\n        }
 
         PspIsoEntry entry{};
         if (!parse_record(bytes.subspan(cursor, record_length), entry)) {
