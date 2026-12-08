@@ -112,7 +112,10 @@ PspIsoStatus PspIso9660Image::read_directory(
             cursor = std::min(next_sector, bytes.size());
             continue;
         }
-        if (record_length > bytes.size() - cursor ||\n            record_length > kSectorSize - (cursor % kSectorSize)) {\n            return PspIsoStatus::InvalidDirectoryRecord;\n        }
+        if (record_length > bytes.size() - cursor ||
+            record_length > kSectorSize - (cursor % kSectorSize)) {
+            return PspIsoStatus::InvalidDirectoryRecord;
+        }
 
         PspIsoEntry entry{};
         if (!parse_record(bytes.subspan(cursor, record_length), entry)) {
