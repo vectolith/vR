@@ -17,9 +17,9 @@ ctest --test-dir build/native --output-on-failure
 - Integer arithmetic: ADD, ADDI, ADDU, ADDIU, SUB, SUBU, MULT, MULTU, DIV, DIVU.
 - HI/LO transfer: MFHI, MTHI, MFLO, MTLO; conditional moves MOVZ and MOVN.
 - Logical operations: AND, ANDI, OR, ORI, XOR, XORI, NOR.
-- Shifts: SLL, SRL, SRA.
+- Shifts: SLL, SRL, SRA, SLLV, SRLV, SRAV.
 - Comparisons: SLT, SLTU, SLTI, SLTIU.
-- Control flow: J, JAL, JR, JALR, BEQ, BNE, BLEZ, BGTZ.
+- Control flow: J, JAL, JR, JALR, BEQ, BNE, BLEZ, BGTZ, BLTZ, BGEZ, BLTZAL, BGEZAL.
 - Memory: LB, LBU, LH, LHU, LW, SB, SH, SW.
 - Register zero enforcement, little-endian test memory, alignment/range faults, signed overflow faults, and branch delay-slot handling, and HI/LO multiply/divide operations.
 
