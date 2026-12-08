@@ -295,7 +295,7 @@ CpuFault MipsCpu::step() {
         break;
     case 0x08: { // ADDI
         std::int32_t result = 0;
-        if (add_overflow(static_cast<std::int32_t>(lhs), signed_immediate, result)) fault_ = CpuFault::ArithmeticOverflow;
+        if (add_overflow(std::bit_cast<std::int32_t>(lhs), signed_immediate, result)) fault_ = CpuFault::ArithmeticOverflow;
         else set_reg(rt, static_cast<std::uint32_t>(result));
         break;
     }
