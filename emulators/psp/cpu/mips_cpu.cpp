@@ -157,7 +157,7 @@ CpuFault MipsCpu::step() {
     const std::uint32_t rt = (instruction >> kRtShift) & kRegisterMask;
     const std::uint32_t rd = (instruction >> kRdShift) & kRegisterMask;
     const std::uint32_t shamt = (instruction >> kShamtShift) & kRegisterMask;
-    const std::uint32_t funct = instruction & kRegisterMask;
+    const std::uint32_t funct = instruction & 0x3Fu;
     const std::uint32_t immediate = instruction & 0xFFFFu;
     const std::int32_t signed_immediate = sign_extend_16(immediate);
     const std::uint32_t lhs = reg(rs);
