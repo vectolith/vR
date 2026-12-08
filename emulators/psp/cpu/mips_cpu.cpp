@@ -206,16 +206,16 @@ CpuFault MipsCpu::step() {
         break;
     }
     case 0x04: // BEQ
-        if (lhs == rhs) branch_to(pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u), executing_delay_slot);
+        branch_to(lhs == rhs ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x05: // BNE
-        if (lhs != rhs) branch_to(pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u), executing_delay_slot);
+        branch_to(lhs != rhs ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x06: // BLEZ
-        if (static_cast<std::int32_t>(lhs) <= 0) branch_to(pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u), executing_delay_slot);
+        branch_to(static_cast<std::int32_t>(lhs) <= 0 ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x07: // BGTZ
-        if (static_cast<std::int32_t>(lhs) > 0) branch_to(pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u), executing_delay_slot);
+        branch_to(static_cast<std::int32_t>(lhs) > 0 ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x08: { // ADDI
         std::int32_t result = 0;
