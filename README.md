@@ -1,32 +1,49 @@
 # vR
 
-vR is a unified emulation console application. The Android app foundation is in place; emulator cores are not yet implemented.
+vR is a unified emulation console application. The repository contains an Android application foundation and an early native PSP CPU interpreter component. It is not yet a playable emulator.
 
-## Implemented foundation
+## Implemented
 
 - Android application module using Kotlin and Jetpack Compose.
-- Console-style dashboard.
+- Dark console-style dashboard.
 - Game-file selection through Android's Storage Access Framework.
-- Persistent local library of document references. Source files are not copied or modified.
+- Persistent local library of document references; source files are not copied or modified.
 - Native C++ runtime bootstrap connected through JNI.
-- Initial versioned C ABI and Android CI build workflow.
+- Initial versioned C ABI starting point.
+- PSP MIPS/Allegrex integer interpreter subset, linked into the Android native runtime build.
+- Native CMake tests for arithmetic, memory access, branch delay slots, alignment faults, and overflow.
+- GitHub Actions workflow for native tests and Android debug assembly.
 
-**Current runtime state:** zero registered emulator cores. Importing a game file does not mean it can be launched.
+## Current limitations
+
+The PSP interpreter is a CPU subsystem only. VFPU, coprocessors, full memory mapping, interrupts, timers, DMA, system services, graphics, audio, media loading, and game execution are not implemented. The runtime reports zero registered emulator cores. Imported files cannot be launched yet.
+
+See [PSP implementation status](emulators/psp/README.md).
 
 ## Console targets
 
 | Console | Status | Direction |
 |---|---|---|
-| PSP | Not implemented | First production core |
-| PS3 | Research / feasibility | Later |
-| PS4 | Research / feasibility | Later |
-| PS5 | Research only | Long-term |
+| PSP | CPU interpreter subset only | First production emulator target |
+| PS3 | Not implemented | Later feasibility gate |
+| PS4 | Not implemented | Later feasibility gate |
+| PS5 | Research only | Long-term research |
 
 Android is first. Windows, Linux, macOS, and iOS are later platform tracks subject to separate feasibility and compatibility testing.
 
-## Build
+## Build and test
 
 Requirements: JDK 17, Android SDK platform 36, Android NDK 27.2.12479018, CMake 3.22.1, Gradle 8.14.
+
+Native tests:
+
+```bash
+cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
+cmake --build build/native --parallel
+ctest --test-dir build/native --output-on-failure
+```
+
+Android debug APK:
 
 ```bash
 gradle --no-daemon :app:assembleDebug
