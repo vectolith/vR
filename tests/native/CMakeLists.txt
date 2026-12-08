@@ -7,3 +7,13 @@ target_compile_features(vr_psp_cpu_tests PRIVATE cxx_std_20)
 target_compile_options(vr_psp_cpu_tests PRIVATE -Wall -Wextra -Wpedantic)
 
 add_test(NAME vr_psp_cpu_tests COMMAND vr_psp_cpu_tests)
+
+add_executable(vr_runtime_tests
+    runtime_tests.cpp
+)
+
+target_link_libraries(vr_runtime_tests PRIVATE vr_core_runtime)
+target_compile_features(vr_runtime_tests PRIVATE cxx_std_20)
+target_compile_options(vr_runtime_tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME vr_runtime_tests COMMAND vr_runtime_tests)
