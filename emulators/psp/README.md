@@ -20,8 +20,9 @@ ctest --test-dir build/native --output-on-failure
 - Shifts: SLL, SRL, SRA, SLLV, SRLV, SRAV.
 - Comparisons: SLT, SLTU, SLTI, SLTIU.
 - Control flow: J, JAL, JR, JALR, BEQ, BNE, BLEZ, BGTZ, BLTZ, BGEZ, BLTZAL, BGEZAL.
-- Memory instructions: LB, LBU, LH, LHU, LW, SB, SH, SW.\n- Memory map: 32 MiB main RAM, 2 MiB VRAM, 16 KiB scratchpad, and KSEG0/KSEG1 cached/uncached aliases; the CPU can execute and load/store through this bus.
-- Register zero enforcement, little-endian test memory, alignment/range faults, signed overflow faults, and branch delay-slot handling, and HI/LO multiply/divide operations.
+- Memory instructions: LB, LBU, LH, LHU, LW, SB, SH, SW.
+- Memory map: 32 MiB main RAM, 2 MiB VRAM, 16 KiB scratchpad, and KSEG0/KSEG1 cached/uncached aliases; the CPU can execute and load/store through this bus.
+- Register-zero enforcement, little-endian memory access, alignment/range faults, signed overflow faults, branch delay slots, and HI/LO multiply/divide operations.
 
 ## Not implemented
 
@@ -32,7 +33,11 @@ ctest --test-dir build/native --output-on-failure
 - PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
 - Save data, networking, firmware/content management, and game compatibility.
 
-## Runtime integration\n\nThe shared runtime now exposes a versioned C ABI for core registration, enumeration, and session lifecycle. The PSP interpreter is not registered as a playable core: it lacks the complete memory map, Allegrex/VFPU execution, interrupts, system services, media loading, graphics, and audio required to run titles. A mock core exercises the registry and session state machine in host-native tests.\n\n## Correctness requirements
+## Runtime integration
+
+The shared runtime now exposes a versioned C ABI for core registration, enumeration, and session lifecycle. The PSP interpreter is not registered as a playable core: it lacks the complete memory map, Allegrex/VFPU execution, interrupts, system services, media loading, graphics, and audio required to run titles. A mock core exercises the registry and session state machine in host-native tests.
+
+## Correctness requirements
 
 Extend instruction coverage with reference-derived test vectors and tests for each instruction's operand, result, flags/exceptions, and PC behavior. Add property tests for register zero, arithmetic wrap/overflow, memory alignment, and branch-delay behavior. Do not connect a title-launch UI to this component until the full required machine and system-service paths exist.
 
