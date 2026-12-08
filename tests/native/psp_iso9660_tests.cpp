@@ -1,6 +1,10 @@
 #include "psp_iso9660.h"
+#include "psp_block_source.h"
+#include "psp_file_block_source.h"
 
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -71,9 +75,19 @@ std::vector<std::uint8_t> make_iso() {
     }));
     image[23u*sector_size]=0x11; image[23u*sector_size+1]=0x22;
     image[23u*sector_size+2]=0x33; image[23u*sector_size+3]=0x44;
-    return image;
+        return image;
 }
-}
+} // namespace
+
+struct FailingSource final : PspBlockSource {
+    explicit FailingSource(std::uint64_t bytes): limit(bytes) {}
+    [[nodiscard]] std::uint64_t size() const noexcept override { return limit; }
+    [[nodiscard]] PspStorageStatus read(
+        std::uint64_t, std::span<std::uint8_t>) const noexcept override {
+        return PspStorageStatus::ReadFailed;
+    }
+        std::uint64_t limit;
+};
 
 int main() {
     PspIso9660Image iso;
@@ -113,6 +127,61 @@ int main() {
     PspIso9660Image bad;
     expect(bad.open(invalid)==PspIsoStatus::InvalidVolumeDescriptor,
            "reject invalid primary volume descriptor");
+
+    PspMemoryBlockSource memory_source(image);
+    PspIso9660Image sourced;
+    expect(sourced.open(memory_source)==PspIsoStatus::Ok,"open ISO through a block source");
+    std::vector<PspIsoEntry> sourced_root;
+    expect(sourced.list_directory("/",sourced_root)==PspIsoStatus::Ok &&
+               sourced_root.size()==1 && sourced_root[0].name=="PSP_GAME",
+           "list directories through a block source");
+
+    std::uint32_t file_size=0;
+    expect(sourced.file_size("PSP_GAME/SYSDIR/EBOOT.BIN",file_size)==PspIsoStatus::Ok &&
+               file_size==4,"report file size through a block source");
+
+    std::uint8_t small[3]{};
+    std::uint32_t copied=0;
+    expect(sourced.read_file("PSP_GAME/SYSDIR/EBOOT.BIN",std::span<std::uint8_t>(small),copied)==
+               PspIsoStatus::InvalidArgument,
+           "reject undersized destination buffer");
+
+    std::uint8_t buffer[8]{};
+    expect(sourced.read_file("PSP_GAME/SYSDIR/EBOOT.BIN",std::span<std::uint8_t>(buffer),copied)==
+               PspIsoStatus::Ok && copied==4 && buffer[0]==0x11 && buffer[3]==0x44,
+           "copy file payload out of a block source");
+
+    std::span<const std::uint8_t> view;
+    expect(sourced.read_file("PSP_GAME/SYSDIR/EBOOT.BIN",view)==PspIsoStatus::InvalidArgument,
+           "refuse zero-copy file views for non-memory sources");
+
+    const std::string path="/tmp/vr_iso9660_source_test.iso";
+    { std::ofstream out(path,std::ios::binary); out.write(reinterpret_cast<const char*>(image.data()),
+        static_cast<std::streamsize>(image.size())); }
+    PspFileBlockSource file_source;
+    expect(file_source.open(path)==PspStorageStatus::Ok,"open file-backed disc image");
+    PspIso9660Image from_file;
+    expect(from_file.open(file_source)==PspIsoStatus::Ok,"open ISO over a file-backed source");
+    expect(from_file.read_file("PSP_GAME/SYSDIR/EBOOT.BIN",std::span<std::uint8_t>(buffer),copied)==
+               PspIsoStatus::Ok && copied==4 && buffer[2]==0x33,
+           "read file payload from a file-backed source");
+    std::remove(path.c_str());
+
+    FailingSource failing(image.size());
+    PspIso9660Image unreadable;
+    expect(unreadable.open(failing)==PspIsoStatus::StorageFailure,
+           "surface storage read failures on open");
+
+    auto oversized=image;
+    const auto root_size=16u*PspIso9660Image::kSectorSize+156u+10u;
+    for(unsigned i=0;i<4;++i)
+        oversized[root_size+i]=static_cast<std::uint8_t>(
+            (PspIso9660Image::kMaxDirectoryBytes+1u)>>(i*8u));
+    PspIso9660Image huge;
+    expect(huge.open(oversized)==PspIsoStatus::Ok,"open ISO with oversized root extent");
+    std::vector<PspIsoEntry> huge_entries;
+    expect(huge.list_directory("/",huge_entries)==PspIsoStatus::InvalidDirectoryRecord,
+           "reject directory extents beyond the bounded read budget");
 
     if(failures){std::cerr<<failures<<" ISO9660 tests failed\n";return EXIT_FAILURE;}
     std::cout<<"All PSP ISO9660 tests passed\n";

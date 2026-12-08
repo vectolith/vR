@@ -10,5 +10,5 @@ target_include_directories(vr_psp_container PUBLIC
 )
 
 target_compile_features(vr_psp_container PUBLIC cxx_std_20)
-target_link_libraries(vr_psp_container PUBLIC vr_psp_loader)
+target_link_libraries(vr_psp_container PUBLIC vr_psp_loader vr_psp_storage)
 target_compile_options(vr_psp_container PRIVATE -Wall -Wextra -Wpedantic)

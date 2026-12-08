@@ -111,6 +111,18 @@ The runtime has moved beyond a bootstrap-only API. The portable `engine/runtime`
 
 Android JNI links this same portable runtime library, avoiding a separate Android-only implementation. The PSP CPU interpreter remains unregistered because it is not a complete emulator core.
 
+### Storage adapter checkpoint — 2026-12-08
+
+The ISO9660 reader no longer requires a fully resident disc image. The new portable `emulators/psp/storage` library provides:
+
+- A `PspBlockSource` random-access read contract with explicit bounds and failure statuses.
+- `PspMemoryBlockSource` for zero-copy views over caller-owned bytes (fixtures, small synthetic images).
+- `PspFileBlockSource` backed by seekable file reads for on-disk images.
+- `PspIso9660Image::open(PspBlockSource&)` with on-demand sector reads, plus `read_file` into a caller buffer and `file_size`.
+- Bounded directory reads (4 MiB cap) so a hostile extent cannot force an unbounded allocation.
+
+Native storage tests cover offset reads, bounds rejection, closed-source refusal, and missing files; ISO9660 tests now exercise memory- and file-backed sources end to end. CSO/ZISO decompression and ISO-backed executable loading remain open.
+
 ### Android CI diagnosis
 
 The previous Android CI run passed Android SDK setup, native compilation, and the PSP CPU test, then failed during Gradle dependency validation. Compose BOM `2026.09.00` selected Compose 1.12.1, which requires AGP 9.1 and compileSdk 37. The app uses AGP 8.11.1 and compileSdk 36, so the BOM is pinned back to `2025.10.01` to keep the dependency graph compatible with the existing toolchain. The latest CI run is validating this change together with the new runtime tests.

@@ -1,3 +1,13 @@
+add_executable(vr_psp_storage_tests
+    psp_storage_tests.cpp
+)
+
+target_link_libraries(vr_psp_storage_tests PRIVATE vr_psp_storage)
+target_compile_features(vr_psp_storage_tests PRIVATE cxx_std_20)
+target_compile_options(vr_psp_storage_tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME vr_psp_storage_tests COMMAND vr_psp_storage_tests)
+
 add_executable(vr_psp_cpu_tests
     psp_cpu_tests.cpp
 )

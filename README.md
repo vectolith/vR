@@ -15,6 +15,7 @@ vR is a unified emulation console application. The Android application foundatio
 - PSP MIPS/Allegrex integer interpreter subset linked into the Android native runtime build.
 - Host-native CPU tests for arithmetic, signed operations, memory, branch delay slots, alignment, and overflow.
 - Validated PBP and PARAM.SFO parsers, raw-ELF homebrew loading, and a read-only ISO9660 image reader with nested file access.
+- Random-access block-source storage layer with memory- and file-backed adapters; the ISO9660 reader streams sectors on demand instead of requiring a fully resident image.
 - GitHub Actions workflow for native tests and Android debug APK assembly.
 
 ## Current limitations

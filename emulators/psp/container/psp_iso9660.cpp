@@ -2,11 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
-#include <utility>
+#include <vector>
 
 namespace vr::psp {
 namespace {
-constexpr std::size_t kPvdOffset = 16u * PspIso9660Image::kSectorSize;
+constexpr std::uint64_t kPvdSector = 16;
+constexpr std::uint64_t kPvdOffset = kPvdSector * PspIso9660Image::kSectorSize;
 constexpr std::size_t kRootRecordOffset = 156u;
 
 bool read_u16(std::span<const std::uint8_t> bytes, std::size_t offset,
@@ -61,34 +62,74 @@ std::uint64_t byte_offset(const PspIsoEntry& entry) {
 }
 } // namespace
 
-PspIsoStatus PspIso9660Image::open(std::span<const std::uint8_t> image) {
-    image_ = {};
-    root_ = {};
+PspIsoStatus PspIso9660Image::open(PspBlockSource& source) {
+    source_ = nullptr;
+    memory_view_ = false;
     opened_ = false;
-    if (image.data() == nullptr || image.size() < kPvdOffset + kSectorSize) {
-        return PspIsoStatus::InvalidArgument;
-    }
+    root_ = {};
 
-    const auto pvd = image.subspan(kPvdOffset, kSectorSize);
-    if (pvd[0] != 1u || pvd[1] != 'C' || pvd[2] != 'D' ||
-        pvd[3] != '0' || pvd[4] != '0' || pvd[5] != '1' || pvd[6] != 1u) {
+    if (source.size() < kPvdOffset + kSectorSize) return PspIsoStatus::InvalidArgument;
+    source_ = &source;
+    const auto status = probe();
+    if (status != PspIsoStatus::Ok) {
+        source_ = nullptr;
+        opened_ = false;
+        root_ = {};
+        return status;
+    }
+    opened_ = true;
+    return PspIsoStatus::Ok;
+}
+
+PspIsoStatus PspIso9660Image::open(std::span<const std::uint8_t> image) {
+    if (image.data() == nullptr) return PspIsoStatus::InvalidArgument;
+    memory_source_ = PspMemoryBlockSource{image};
+    const auto status = open(memory_source_);
+    memory_view_ = status == PspIsoStatus::Ok;
+    return status;
+}
+
+PspIsoStatus PspIso9660Image::read_at(
+    std::uint64_t offset, std::span<std::uint8_t> buffer) const {
+    if (source_ == nullptr) return PspIsoStatus::InvalidArgument;
+    if (offset > source_->size() ||
+        static_cast<std::uint64_t>(buffer.size()) > source_->size() - offset) {
+        return PspIsoStatus::OutOfRange;
+    }
+    if (buffer.empty()) return PspIsoStatus::Ok;
+    switch (source_->read(offset, buffer)) {
+    case PspStorageStatus::Ok: return PspIsoStatus::Ok;
+    case PspStorageStatus::InvalidArgument: return PspIsoStatus::InvalidArgument;
+    case PspStorageStatus::OutOfRange: return PspIsoStatus::OutOfRange;
+    case PspStorageStatus::ReadFailed: break;
+    }
+    return PspIsoStatus::StorageFailure;
+}
+
+PspIsoStatus PspIso9660Image::probe() {
+    std::vector<std::uint8_t> pvd(kSectorSize, 0);
+    const auto read_status = read_at(kPvdOffset, pvd);
+    if (read_status != PspIsoStatus::Ok) return read_status;
+
+    const std::span<const std::uint8_t> header(pvd.data(), pvd.size());
+    if (header[0] != 1u || header[1] != 'C' || header[2] != 'D' ||
+        header[3] != '0' || header[4] != '0' || header[5] != '1' || header[6] != 1u) {
         return PspIsoStatus::InvalidVolumeDescriptor;
     }
 
     std::uint16_t block_size = 0;
-    if (!read_u16(pvd, 128, block_size) || block_size != kSectorSize) {
+    if (!read_u16(header, 128, block_size) || block_size != kSectorSize) {
         return PspIsoStatus::UnsupportedBlockSize;
     }
 
-    const auto root_record_length = pvd[kRootRecordOffset];
-    if (root_record_length < 34u || root_record_length > pvd.size() - kRootRecordOffset) {
+    const auto root_record_length = header[kRootRecordOffset];
+    if (root_record_length < 34u || root_record_length > header.size() - kRootRecordOffset) {
         return PspIsoStatus::InvalidDirectoryRecord;
     }
-    if (!parse_record(pvd.subspan(kRootRecordOffset, root_record_length), root_) ||
-        !root_.directory) return PspIsoStatus::InvalidDirectoryRecord;
-
-    image_ = image;
-    opened_ = true;
+    if (!parse_record(header.subspan(kRootRecordOffset, root_record_length), root_) ||
+        !root_.directory) {
+        return PspIsoStatus::InvalidDirectoryRecord;
+    }
     return PspIsoStatus::Ok;
 }
 
@@ -97,13 +138,13 @@ PspIsoStatus PspIso9660Image::read_directory(
     entries.clear();
     if (!opened_) return PspIsoStatus::InvalidArgument;
     if (!directory.directory) return PspIsoStatus::NotDirectory;
+    if (directory.size > kMaxDirectoryBytes) return PspIsoStatus::InvalidDirectoryRecord;
 
     const auto offset = byte_offset(directory);
-    if (offset > image_.size() || directory.size > image_.size() - offset) {
-        return PspIsoStatus::OutOfRange;
-    }
+    std::vector<std::uint8_t> bytes(directory.size, 0);
+    const auto read_status = read_at(offset, bytes);
+    if (read_status != PspIsoStatus::Ok) return read_status;
 
-    const auto bytes = image_.subspan(static_cast<std::size_t>(offset), directory.size);
     std::size_t cursor = 0;
     while (cursor < bytes.size()) {
         const auto record_length = bytes[cursor];
@@ -118,7 +159,8 @@ PspIsoStatus PspIso9660Image::read_directory(
         }
 
         PspIsoEntry entry{};
-        if (!parse_record(bytes.subspan(cursor, record_length), entry)) {
+        if (!parse_record(std::span<const std::uint8_t>(bytes).subspan(cursor, record_length),
+                          entry)) {
             return PspIsoStatus::InvalidDirectoryRecord;
         }
         if (entry.name != "." && entry.name != "..") entries.push_back(std::move(entry));
@@ -171,16 +213,45 @@ PspIsoStatus PspIso9660Image::list_directory(
 PspIsoStatus PspIso9660Image::read_file(
     std::string_view path, std::span<const std::uint8_t>& contents) const {
     contents = {};
+    if (!memory_view_) return PspIsoStatus::InvalidArgument;
+
     PspIsoEntry file{};
     const auto status = find_entry(path, file);
     if (status != PspIsoStatus::Ok) return status;
     if (file.directory) return PspIsoStatus::IsDirectory;
 
     const auto offset = byte_offset(file);
-    if (offset > image_.size() || file.size > image_.size() - offset) {
+    const auto image = memory_source_.bytes();
+    if (offset > image.size() || file.size > image.size() - offset) {
         return PspIsoStatus::OutOfRange;
     }
-    contents = image_.subspan(static_cast<std::size_t>(offset), file.size);
+    contents = image.subspan(static_cast<std::size_t>(offset), file.size);
+    return PspIsoStatus::Ok;
+}
+
+PspIsoStatus PspIso9660Image::read_file(
+    std::string_view path, std::span<std::uint8_t> buffer, std::uint32_t& bytes_read) const {
+    bytes_read = 0;
+    PspIsoEntry file{};
+    const auto status = find_entry(path, file);
+    if (status != PspIsoStatus::Ok) return status;
+    if (file.directory) return PspIsoStatus::IsDirectory;
+    if (buffer.size() < file.size) return PspIsoStatus::InvalidArgument;
+
+    const auto read_status = read_at(byte_offset(file),
+                                     buffer.subspan(0, file.size));
+    if (read_status != PspIsoStatus::Ok) return read_status;
+    bytes_read = file.size;
+    return PspIsoStatus::Ok;
+}
+
+PspIsoStatus PspIso9660Image::file_size(std::string_view path, std::uint32_t& size) const {
+    size = 0;
+    PspIsoEntry file{};
+    const auto status = find_entry(path, file);
+    if (status != PspIsoStatus::Ok) return status;
+    if (file.directory) return PspIsoStatus::IsDirectory;
+    size = file.size;
     return PspIsoStatus::Ok;
 }
 
