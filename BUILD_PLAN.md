@@ -83,11 +83,11 @@ The first release candidate is Android PSP-focused. Do not show PS3/PS4/PS5 entr
 - [x] SAF-based game-file selection and persisted URI library.
 - [x] JNI bridge and native runtime bootstrap.
 - [x] Versioned C ABI for core descriptors, callback tables, registration, enumeration, and sessions.
-- [x] PSP integer CPU interpreter subset and host-native CMake test executable.\n- [x] PSP RAM/VRAM/scratchpad memory bus with cached/uncached aliases and CPU integration.
+- [x] PSP integer CPU interpreter subset and host-native CMake test executable.\n- [x] PSP RAM/VRAM/scratchpad memory bus with cached/uncached aliases and CPU integration.\n- [x] Validated ELF32 MIPS PT_LOAD loader with executable-entry checks and BSS zeroing.
 - [x] Android native build links the PSP CPU library.
 - [ ] Complete Allegrex instruction coverage and exception model.
 - [~] Implement base PSP RAM/VRAM/scratchpad map and KSEG aliases; MMIO, cache behavior, interrupts, timers, DMA, and scheduler remain open.
-- [ ] Implement PSP system services, graphics, audio, and media loading.
+- [~] Add basic ELF32 MIPS PT_LOAD loading and BSS initialization; PRX relocations, imports/exports, module startup, graphics, audio, and media loading remain open.
 - [x] Implement and test generic core registry and session lifecycle with a mock core.\n- [ ] Register a complete PSP core through the core API.
 - [ ] Launch and validate legally obtained PSP homebrew/test content on Android devices.
 
