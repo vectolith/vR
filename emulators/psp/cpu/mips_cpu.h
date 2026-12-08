@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace vr::psp {
+
+enum class CpuFault : std::uint8_t {
+    None,
+    MisalignedInstruction,
+    InstructionOutOfRange,
+    MisalignedData,
+    DataOutOfRange,
+    ReservedInstruction,
+    ControlTransferInDelaySlot,
+    ArithmeticOverflow
+};
+
+class MipsCpu {
+public:
+    explicit MipsCpu(std::size_t memory_size = 2 * 1024 * 1024);
+
+    void reset(std::uint32_t entry_point = 0);
+    bool load_words(std::uint32_t address, const std::vector<std::uint32_t>& words);
+
+    CpuFault step();
+
+    [[nodiscard]] std::uint32_t reg(std::uint32_t index) const;
+    void set_reg(std::uint32_t index, std::uint32_t value);
+    [[nodiscard]] std::uint32_t pc() const noexcept { return pc_; }
+    [[nodiscard]] std::uint32_t hi() const noexcept { return hi_; }
+    [[nodiscard]] std::uint32_t lo() const noexcept { return lo_; }
+    [[nodiscard]] CpuFault fault() const noexcept { return fault_; }
+
+    [[nodiscard]] bool read_u8(std::uint32_t address, std::uint8_t& value) const;
+    [[nodiscard]] bool read_u16(std::uint32_t address, std::uint16_t& value) const;
+    [[nodiscard]] bool read_u32(std::uint32_t address, std::uint32_t& value) const;
+    [[nodiscard]] bool write_u8(std::uint32_t address, std::uint8_t value);
+    [[nodiscard]] bool write_u16(std::uint32_t address, std::uint16_t value);
+    [[nodiscard]] bool write_u32(std::uint32_t address, std::uint32_t value);
+
+private:
+    [[nodiscard]] bool fetch(std::uint32_t address, std::uint32_t& instruction) const;
+    [[nodiscard]] bool valid_range(std::uint32_t address, std::size_t width) const;
+    void branch_to(std::uint32_t target, bool executing_delay_slot);
+
+    std::vector<std::uint8_t> memory_;
+    std::uint32_t registers_[32]{};
+    std::uint32_t pc_{0};
+    std::uint32_t next_pc_{4};
+    std::uint32_t hi_{0};
+    std::uint32_t lo_{0};
+    CpuFault fault_{CpuFault::None};
+    bool in_delay_slot_{false};
+    bool branch_scheduled_{false};
+};
+
+} // namespace vr::psp
