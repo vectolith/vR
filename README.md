@@ -7,7 +7,7 @@ vR is a unified emulation console application. The Android application foundatio
 - Android application module using Kotlin and Jetpack Compose.
 - Console-style dashboard with explicit development/research platform statuses.
 - Game-file selection through Android's Storage Access Framework.
-- Persistent local library of document references; source files are not copied or modified.
+- Persistent SQLite library of Android document references, with migration from the earlier SharedPreferences store; source files are not copied or modified.
 - Native C++ runtime connected through JNI.
 - Versioned C ABI for core registration, core enumeration, and session lifecycle.
 - Session state machine: created, content loaded, running, paused, stopped, and faulted.
