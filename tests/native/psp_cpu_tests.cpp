@@ -6,6 +6,7 @@
 
 using vr::psp::CpuFault;
 using vr::psp::MipsCpu;
+using vr::psp::PspMemory;
 
 namespace {
 int failures = 0;
