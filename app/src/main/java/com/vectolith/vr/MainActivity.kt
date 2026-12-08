@@ -109,18 +109,25 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(24.dp))
                         Text("PLATFORMS", color = Color(0xFFB9A8F4), fontSize = 12.sp, letterSpacing = 2.sp)
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("PSP · IN DEVELOPMENT", "PS3 · RESEARCH", "PS4 · RESEARCH", "PS5 · RESEARCH").forEach { system ->
-                                Surface(
-                                    color = Color(0xFF211D31),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(
-                                        system,
-                                        color = Color(0xFFD9D0FF),
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        fontSize = 12.sp
-                                    )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                listOf("PSP · BUILDING", "PS3 · RESEARCH"),
+                                listOf("PS4 · RESEARCH", "PS5 · RESEARCH")
+                            ).forEach { systems ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    systems.forEach { system ->
+                                        Surface(
+                                            color = Color(0xFF211D31),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                system,
+                                                color = Color(0xFFD9D0FF),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
