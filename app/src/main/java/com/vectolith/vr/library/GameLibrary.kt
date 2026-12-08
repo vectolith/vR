@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 class GameLibrary(context: Context) {
     private val preferences = context.getSharedPreferences("vr_library", Context.MODE_PRIVATE)
@@ -25,7 +26,7 @@ class GameLibrary(context: Context) {
 
     fun add(uri: Uri, displayName: String) {
         val current = entries().filterNot { it.uri == uri.toString() }.toMutableList()
-        current.add(GameEntry(displayName, uri.toString()))
+        current.add(GameEntry(displayName, uri.toString(), detectPlatform(displayName)))
         val array = JSONArray()
         current.forEach { entry ->
             array.put(JSONObject().apply {
@@ -35,6 +36,13 @@ class GameLibrary(context: Context) {
             })
         }
         preferences.edit().putString(KEY_ENTRIES, array.toString()).apply()
+    }
+
+    private fun detectPlatform(displayName: String): String {
+        return when (displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+            "iso", "cso", "pbp" -> "PSP candidate · format only"
+            else -> "Unknown · not validated"
+        }
     }
 
     companion object {
