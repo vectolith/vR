@@ -60,6 +60,11 @@ int main() {
     put32(bad_value, 32, 0xFFFFFFF0u);
     expect(parser.parse(bad_value, info) == PspSfoStatus::InvalidValue, "reject value outside data table");
 
+    auto excessive_count = image;
+    put32(excessive_count, 16, 4097u);
+    expect(parser.parse(excessive_count, info) == PspSfoStatus::InvalidIndexTable,
+           "reject excessive SFO entry count before allocation");
+
     std::vector<std::uint8_t> truncated(19, 0);
     expect(parser.parse(truncated, info) == PspSfoStatus::InvalidArgument, "reject truncated SFO");
 
