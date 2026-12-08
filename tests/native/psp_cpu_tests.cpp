@@ -151,6 +151,48 @@ void test_unsigned_multiply() {
     expect(cpu.reg(4) == 1u, "unsigned multiply high word");
 }
 
+
+void test_regimm_branches_and_link() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x09, 0, 1, 0xFFFF),       // addiu r1, zero, -1
+        i_type(0x01, 1, 0x00, 1),         // bltz r1, +1
+        i_type(0x09, 0, 2, 7),           // delay slot
+        i_type(0x09, 0, 3, 9)            // target
+    }), "load BLTZ program");
+    expect(cpu.step() == CpuFault::None, "set negative branch operand");
+    expect(cpu.step() == CpuFault::None, "execute BLTZ");
+    expect(cpu.step() == CpuFault::None && cpu.reg(2) == 7, "BLTZ delay slot");
+    expect(cpu.step() == CpuFault::None && cpu.reg(3) == 9, "BLTZ target");
+
+    MipsCpu link_cpu(256);
+    link_cpu.set_reg(1, 1);
+    expect(link_cpu.load_words(0, {
+        i_type(0x01, 1, 0x11, 1),         // bgezal r1, +1
+        i_type(0x09, 0, 2, 3),
+        i_type(0x09, 0, 3, 4)
+    }), "load BGEZAL program");
+    expect(link_cpu.step() == CpuFault::None, "execute BGEZAL");
+    expect(link_cpu.reg(31) == 8, "BGEZAL writes return address");
+    expect(link_cpu.step() == CpuFault::None, "execute BGEZAL delay slot");
+    expect(link_cpu.step() == CpuFault::None && link_cpu.reg(3) == 4, "BGEZAL target");
+}
+
+void test_variable_shifts() {
+    MipsCpu cpu(256);
+    cpu.set_reg(1, 2);
+    cpu.set_reg(2, 0x80000001u);
+    expect(cpu.load_words(0, {
+        r_type(1, 2, 3, 0, 0x04),         // sllv r3, r2, r1
+        r_type(1, 2, 4, 0, 0x06),         // srlv r4, r2, r1
+        r_type(1, 2, 5, 0, 0x07)          // srav r5, r2, r1
+    }), "load variable shift program");
+    for (int i = 0; i < 3; ++i) expect(cpu.step() == CpuFault::None, "variable shift executes");
+    expect(cpu.reg(3) == 4u, "SLLV result");
+    expect(cpu.reg(4) == 0x20000000u, "SRLV result");
+    expect(cpu.reg(5) == 0xE0000000u, "SRAV result");
+}
+
 void test_signed_overflow() {
     MipsCpu cpu(256);
     cpu.set_reg(1, 0x7FFFFFFFu);
@@ -167,6 +209,8 @@ int main() {
     test_signed_overflow();
     test_multiply_divide_and_hi_lo();
     test_unsigned_multiply();
+    test_regimm_branches_and_link();
+    test_variable_shifts();
     test_untaken_branch_still_has_delay_slot();
     test_control_transfer_in_delay_slot();
 
