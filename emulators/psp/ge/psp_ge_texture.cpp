@@ -25,6 +25,106 @@ namespace {
     }
 }
 
+
+// DXT blocks are byte-packed and often unaligned, so every field is assembled
+// from individual bytes.
+[[nodiscard]] std::uint32_t read_le(const PspMemory& memory, std::uint32_t address,
+                                    int bytes) noexcept {
+    std::uint32_t value = 0;
+    for (int i = 0; i < bytes; ++i) {
+        std::uint8_t byte = 0;
+        if (!memory.read_u8(address + static_cast<std::uint32_t>(i), byte)) return 0;
+        value |= static_cast<std::uint32_t>(byte) << (8 * i);
+    }
+    return value;
+}
+
+[[nodiscard]] bool format_is_dxt(GeTextureFormat format) noexcept {
+    return format == GeTextureFormat::Dxt1 || format == GeTextureFormat::Dxt3 ||
+           format == GeTextureFormat::Dxt5;
+}
+
+[[nodiscard]] std::uint32_t expand_565(std::uint16_t raw, int& r, int& g, int& b) noexcept {
+    r = static_cast<int>(((raw >> 11) & 0x1Fu) * 255 / 31);
+    g = static_cast<int>(((raw >> 5) & 0x3Fu) * 255 / 63);
+    b = static_cast<int>((raw & 0x1Fu) * 255 / 31);
+    return 0xFF000000u | (static_cast<std::uint32_t>(r) << 16) |
+           (static_cast<std::uint32_t>(g) << 8) | static_cast<std::uint32_t>(b);
+}
+
+// Decodes one texel of a DXT colour block. dxt1 allows the three colour plus
+// transparent mode; DXT3 and DXT5 always use four interpolated colours.
+[[nodiscard]] std::uint32_t dxt_color_texel(const PspMemory& memory, std::uint32_t block,
+                                           int x, int y, bool allow_transparent) noexcept {
+    const auto c0 = static_cast<std::uint16_t>(read_le(memory, block, 2));
+    const auto c1 = static_cast<std::uint16_t>(read_le(memory, block + 2u, 2));
+    const std::uint32_t bits = read_le(memory, block + 4u, 4);
+
+    int r0 = 0;
+    int g0 = 0;
+    int b0 = 0;
+    int r1 = 0;
+    int g1 = 0;
+    int b1 = 0;
+    expand_565(c0, r0, g0, b0);
+    expand_565(c1, r1, g1, b1);
+
+    const std::uint32_t index = (bits >> (2u * static_cast<std::uint32_t>(y * 4 + x))) & 0x3u;
+    const bool four_colour = !allow_transparent || c0 > c1;
+
+    int r = 0;
+    int g = 0;
+    int b = 0;
+    if (index == 0u) {
+        r = r0; g = g0; b = b0;
+    } else if (index == 1u) {
+        r = r1; g = g1; b = b1;
+    } else if (index == 2u) {
+        if (four_colour) {
+            r = (2 * r0 + r1) / 3; g = (2 * g0 + g1) / 3; b = (2 * b0 + b1) / 3;
+        } else {
+            r = (r0 + r1) / 2; g = (g0 + g1) / 2; b = (b0 + b1) / 2;
+        }
+    } else {
+        if (!four_colour) return 0x00000000u;
+        r = (r0 + 2 * r1) / 3; g = (g0 + 2 * g1) / 3; b = (b0 + 2 * b1) / 3;
+    }
+
+    return 0xFF000000u | (static_cast<std::uint32_t>(r) << 16) |
+           (static_cast<std::uint32_t>(g) << 8) | static_cast<std::uint32_t>(b);
+}
+
+[[nodiscard]] std::uint32_t dxt_alpha_texel(const PspMemory& memory, std::uint32_t block,
+                                            GeTextureFormat format, int x, int y) noexcept {
+    if (format == GeTextureFormat::Dxt3) {
+        const std::uint32_t low = read_le(memory, block, 4);
+        const std::uint32_t high = read_le(memory, block + 4u, 4);
+        const int index = y * 4 + x;
+        const std::uint32_t packed = index < 8 ? low : high;
+        const std::uint32_t nibble = (packed >> (4u * static_cast<std::uint32_t>(index % 8))) & 0xFu;
+        return nibble * 17u;
+    }
+
+    // DXT5: two 8-bit endpoints and sixteen 3-bit indices packed into six bytes.
+    const auto a0 = static_cast<std::uint8_t>(read_le(memory, block, 1));
+    const auto a1 = static_cast<std::uint8_t>(read_le(memory, block + 1u, 1));
+
+    const std::uint64_t low = read_le(memory, block + 2u, 4);
+    const std::uint64_t mid = read_le(memory, block + 6u, 2);
+    const std::uint64_t indices = low | (mid << 32);
+    const std::uint32_t shift = 3u * static_cast<std::uint32_t>(y * 4 + x);
+    const std::uint32_t code = static_cast<std::uint32_t>((indices >> shift) & 0x7u);
+
+    if (code == 0u) return a0;
+    if (code == 1u) return a1;
+    if (a0 > a1) {
+        return static_cast<std::uint32_t>(((8 - code) * a0 + (code - 1) * a1) / 7);
+    }
+    if (code == 6u) return 0u;
+    if (code == 7u) return 255u;
+    return static_cast<std::uint32_t>(((6 - code) * a0 + (code - 1) * a1) / 5);
+}
+
 // Swizzled textures are stored as 16-byte-wide, 8-row-tall tiles, laid out
 // left to right then top to bottom (the layout PPSSPP reproduces when it
 // uploads a swizzled texture).
@@ -47,7 +147,7 @@ GeTextureSampler::GeTextureSampler(const PspMemory& memory, const GeState& state
 
 bool GeTextureSampler::usable() const noexcept {
     if (state_.texture_width <= 0 || state_.texture_height <= 0) return false;
-    return format_bits_per_texel(state_.texture_format) != 0;
+    return format_bits_per_texel(state_.texture_format) != 0 || format_is_dxt(state_.texture_format);
 }
 
 std::uint32_t GeTextureSampler::resolve(std::uint32_t address) const noexcept {
@@ -128,6 +228,24 @@ std::uint32_t GeTextureSampler::texel(int x, int y) const noexcept {
         const std::uint32_t index =
             (x & 1) == 0 ? (packed & 0xFu) : ((packed >> 4) & 0xFu);
         return palette_entry(index);
+    }
+    case GeTextureFormat::Dxt1:
+    case GeTextureFormat::Dxt3:
+    case GeTextureFormat::Dxt5: {
+        const int blocks_per_row = stride / 4 > 0 ? stride / 4 : 1;
+        const std::uint32_t block_bytes = state_.texture_format == GeTextureFormat::Dxt1 ? 8u : 16u;
+        const std::uint32_t block = base + (static_cast<std::uint32_t>(y / 4) *
+                                                static_cast<std::uint32_t>(blocks_per_row) +
+                                            static_cast<std::uint32_t>(x / 4)) * block_bytes;
+        const int px = x & 3;
+        const int py = y & 3;
+        const bool is_dxt1 = state_.texture_format == GeTextureFormat::Dxt1;
+        const std::uint32_t colour =
+            is_dxt1 ? dxt_color_texel(memory_, block, px, py, true)
+                    : dxt_color_texel(memory_, block + 8u, px, py, false);
+        if (is_dxt1) return colour;
+        const std::uint32_t alpha = dxt_alpha_texel(memory_, block, state_.texture_format, px, py);
+        return (alpha << 24) | (colour & 0x00FFFFFFu);
     }
     default:
         return 0x00000000u;

@@ -417,6 +417,63 @@ int main() {
         expect(target.read_color(10, 10) != 0u, "transformed triangle painted in screen space");
     }
 
+    {
+        PspMemory memory;
+        GeState state;
+        state.texture_format = GeTextureFormat::Dxt1;
+        state.texture_width = 4;
+        state.texture_height = 4;
+        state.texture_stride = 4;
+        state.texture_address = 0x1E0000u;
+        state.texture_func_mode = 3u;
+
+        const std::uint32_t base = PspMemory::kVramBase + 0x1E0000u;
+        memory.write_u16(base + 0u, 0xF800u); // red
+        memory.write_u16(base + 2u, 0x001Fu); // blue
+        memory.write_u32(base + 4u, 0x00000000u);
+
+        GeTextureSampler sampler(memory, state);
+        expect(sampler.usable(), "dxt1 usable");
+        expect(sampler.sample(0.125f, 0.125f) == 0xFFFF0000u, "dxt1 first colour");
+
+        memory.write_u32(base + 4u, 0x55555555u);
+        expect(sampler.sample(0.125f, 0.125f) == 0xFF0000FFu, "dxt1 second colour");
+
+        memory.write_u32(base + 4u, 0xAAAAAAAAu); // index 2 everywhere
+        const std::uint32_t blended = sampler.sample(0.125f, 0.125f);
+        expect(near_channel(blended, 16, 170, 4), "dxt1 two thirds red");
+        expect(near_channel(blended, 0, 85, 4), "dxt1 one third blue");
+    }
+
+    {
+        PspMemory memory;
+        GeState state;
+        state.texture_format = GeTextureFormat::Dxt5;
+        state.texture_width = 4;
+        state.texture_height = 4;
+        state.texture_stride = 4;
+        state.texture_address = 0x1E1000u;
+        state.texture_func_mode = 3u;
+
+        const std::uint32_t base = PspMemory::kVramBase + 0x1E1000u;
+        memory.write_u8(base + 0u, 255u);
+        memory.write_u8(base + 1u, 0u);
+        memory.write_u32(base + 2u, 0u);
+        memory.write_u16(base + 6u, 0u);
+        memory.write_u16(base + 8u, 0xFFFFu);
+        memory.write_u16(base + 10u, 0x0000u);
+        memory.write_u32(base + 12u, 0u);
+
+        GeTextureSampler sampler(memory, state);
+        expect(sampler.sample(0.125f, 0.125f) == 0xFFFFFFFFu, "dxt5 opaque white");
+
+        // Index 1 selects the second endpoint, which is transparent here.
+        // The 3-bit index stream starts at an unaligned byte, so write bytes.
+        memory.write_u8(base + 2u, 1u);
+        memory.write_u8(base + 3u, 0u);
+        expect((sampler.sample(0.125f, 0.125f) >> 24) == 0u, "dxt5 endpoint alpha follows the indices");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " GE tests failed\n";
         return EXIT_FAILURE;
