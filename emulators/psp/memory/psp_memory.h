@@ -24,6 +24,8 @@ public:
     [[nodiscard]] bool write_u8(std::uint32_t address, std::uint8_t value);
     [[nodiscard]] bool write_u16(std::uint32_t address, std::uint16_t value);
     [[nodiscard]] bool write_u32(std::uint32_t address, std::uint32_t value);
+    [[nodiscard]] bool write_bytes(std::uint32_t address, const std::uint8_t* data, std::size_t width);
+    [[nodiscard]] bool fill_bytes(std::uint32_t address, std::uint8_t value, std::size_t width);
 
 private:
     enum class Region : std::uint8_t { Invalid, Ram, Vram, Scratchpad };
