@@ -6,5 +6,6 @@ target_include_directories(vr_psp_cpu PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+target_link_libraries(vr_psp_cpu PUBLIC vr_psp_memory)
 target_compile_features(vr_psp_cpu PUBLIC cxx_std_20)
 target_compile_options(vr_psp_cpu PRIVATE -Wall -Wextra -Wpedantic)
