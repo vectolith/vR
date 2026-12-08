@@ -58,4 +58,4 @@ The shared application owns library, input, session, saves, settings, diagnostic
 
 vR does not bundle games, firmware, BIOS files, encryption keys, or proprietary system software. Import only content you are legally entitled to use.
 
-See [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [BUILD_PLAN.md](BUILD_PLAN.md), and [LICENSING.md](LICENSING.md).
+See [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [BUILD_PLAN.md](BUILD_PLAN.md), [LICENSING.md](LICENSING.md), and the [console emulator feasibility assessment](docs/CONSOLE_EMULATOR_FEASIBILITY.md).
