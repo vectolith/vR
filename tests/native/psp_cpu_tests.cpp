@@ -112,6 +112,45 @@ void test_control_transfer_in_delay_slot() {
            "control transfer in a delay slot is rejected");
 }
 
+
+void test_multiply_divide_and_hi_lo() {
+    MipsCpu cpu(256);
+    cpu.set_reg(1, 0xFFFFFFF9u); // -7
+    cpu.set_reg(2, 3u);
+    expect(cpu.load_words(0, {
+        r_type(1, 2, 0, 0, 0x18),        // mult r1, r2
+        r_type(0, 0, 3, 0, 0x12),        // mflo r3
+        r_type(0, 0, 4, 0, 0x10),        // mfhi r4
+        r_type(1, 2, 0, 0, 0x1A),        // div r1, r2
+        r_type(0, 0, 5, 0, 0x12),        // mflo r5
+        r_type(0, 0, 6, 0, 0x10)         // mfhi r6
+    }), "load multiply/divide program");
+
+    for (int i = 0; i < 6; ++i) {
+        expect(cpu.step() == CpuFault::None, "multiply/divide instruction executes");
+    }
+    expect(cpu.reg(3) == 0xFFFFFFEBu, "signed multiply low word");
+    expect(cpu.reg(4) == 0xFFFFFFFFu, "signed multiply high word");
+    expect(cpu.reg(5) == 0xFFFFFFFEu, "signed divide quotient");
+    expect(cpu.reg(6) == 0xFFFFFFFFu, "signed divide remainder");
+}
+
+void test_unsigned_multiply() {
+    MipsCpu cpu(256);
+    cpu.set_reg(1, 0xFFFFFFFFu);
+    cpu.set_reg(2, 2u);
+    expect(cpu.load_words(0, {
+        r_type(1, 2, 0, 0, 0x19),        // multu r1, r2
+        r_type(0, 0, 3, 0, 0x12),        // mflo r3
+        r_type(0, 0, 4, 0, 0x10)         // mfhi r4
+    }), "load unsigned multiply program");
+    for (int i = 0; i < 3; ++i) {
+        expect(cpu.step() == CpuFault::None, "unsigned multiply instruction executes");
+    }
+    expect(cpu.reg(3) == 0xFFFFFFFEu, "unsigned multiply low word");
+    expect(cpu.reg(4) == 1u, "unsigned multiply high word");
+}
+
 void test_signed_overflow() {
     MipsCpu cpu(256);
     cpu.set_reg(1, 0x7FFFFFFFu);
@@ -126,6 +165,8 @@ int main() {
     test_load_store();
     test_alignment_fault();
     test_signed_overflow();
+    test_multiply_divide_and_hi_lo();
+    test_unsigned_multiply();
     test_untaken_branch_still_has_delay_slot();
     test_control_transfer_in_delay_slot();
 
