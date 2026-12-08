@@ -36,7 +36,8 @@ PspPbpStatus PspPbpParser::parse(
     }
     if (image.size() > std::numeric_limits<std::uint32_t>::max()) {
         return PspPbpStatus::InvalidSectionTable;
-    }\n    if (image[0] != 0x00u || image[1] != 'P' || image[2] != 'B' || image[3] != 'P') {
+    }
+    if (image[0] != 0x00u || image[1] != 'P' || image[2] != 'B' || image[3] != 'P') {
         return PspPbpStatus::InvalidMagic;
     }
 
