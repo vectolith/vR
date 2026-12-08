@@ -14,13 +14,14 @@ ctest --test-dir build/native --output-on-failure
 
 ## Implemented instruction subset
 
-- Integer arithmetic: ADD, ADDI, ADDU, ADDIU, SUB, SUBU.
+- Integer arithmetic: ADD, ADDI, ADDU, ADDIU, SUB, SUBU, MULT, MULTU, DIV, DIVU.
+- HI/LO transfer: MFHI, MTHI, MFLO, MTLO; conditional moves MOVZ and MOVN.
 - Logical operations: AND, ANDI, OR, ORI, XOR, XORI, NOR.
 - Shifts: SLL, SRL, SRA.
 - Comparisons: SLT, SLTU, SLTI, SLTIU.
 - Control flow: J, JAL, JR, JALR, BEQ, BNE, BLEZ, BGTZ.
 - Memory: LB, LBU, LH, LHU, LW, SB, SH, SW.
-- Register zero enforcement, little-endian test memory, alignment/range faults, signed overflow faults, and branch delay-slot handling.
+- Register zero enforcement, little-endian test memory, alignment/range faults, signed overflow faults, and branch delay-slot handling, and HI/LO multiply/divide operations.
 
 ## Not implemented
 
