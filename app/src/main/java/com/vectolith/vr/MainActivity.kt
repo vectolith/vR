@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("vR", color = Color(0xFFF5F3FF), fontSize = 34.sp)
                         Text(
-                            "YOUR UNIVERSAL PLAY SPACE",
+                            "YOUR EMULATION CONSOLE",
                             color = Color(0xFF9B8CC8),
                             fontSize = 11.sp,
                             letterSpacing = 2.sp
@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "Add game files from your device. vR stores document references and does not copy or modify your files.",
+                                    "Import your own game files. vR keeps document references and never copies or modifies source files.",
                                     color = Color(0xFFAAA6B8),
                                     fontSize = 13.sp
                                 )
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                         Text("PLATFORMS", color = Color(0xFFB9A8F4), fontSize = 12.sp, letterSpacing = 2.sp)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("PSP", "PS3", "PS4", "PS5").forEach { system ->
+                            listOf("PSP · IN DEVELOPMENT", "PS3 · RESEARCH", "PS4 · RESEARCH", "PS5 · RESEARCH").forEach { system ->
                                 Surface(
                                     color = Color(0xFF211D31),
                                     shape = RoundedCornerShape(10.dp)
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Spacer(Modifier.height(24.dp))
-                        Text("RECENTLY ADDED", color = Color(0xFFB9A8F4), fontSize = 12.sp, letterSpacing = 2.sp)
+                        Text("IMPORTED CONTENT · NOT YET LAUNCHABLE", color = Color(0xFFB9A8F4), fontSize = 12.sp, letterSpacing = 2.sp)
                         Spacer(Modifier.height(8.dp))
                         if (games.isEmpty()) {
                             Text("Imported titles will appear here.", color = Color(0xFF777383), fontSize = 13.sp)
