@@ -3,16 +3,17 @@ project(vr_runtime LANGUAGES C CXX)
 
 get_filename_component(VR_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../" ABSOLUTE)
 add_subdirectory("${VR_ROOT}/emulators/psp/cpu" "${CMAKE_CURRENT_BINARY_DIR}/psp_cpu")
+add_subdirectory("${VR_ROOT}/engine/runtime" "${CMAKE_CURRENT_BINARY_DIR}/core_runtime")
 
 add_library(vr_runtime SHARED
-    runtime.cpp
     jni_bridge.cpp
 )
 
 target_include_directories(vr_runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
+    "${VR_ROOT}/engine/runtime"
 )
 
 target_compile_features(vr_runtime PRIVATE cxx_std_20)
 target_compile_options(vr_runtime PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(vr_runtime PRIVATE vr_psp_cpu)
+target_link_libraries(vr_runtime PRIVATE vr_psp_cpu vr_core_runtime)
