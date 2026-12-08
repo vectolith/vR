@@ -1,32 +1,32 @@
 # vR
 
-vR is a unified emulation console application. The repository contains an Android application foundation and an early native PSP CPU interpreter component. It is not yet a playable emulator.
+vR is a unified emulation console application. The Android application foundation now includes a native core registry/session lifecycle and an early PSP CPU interpreter subsystem. It is not yet a playable emulator.
 
 ## Implemented
 
 - Android application module using Kotlin and Jetpack Compose.
-- Dark console-style dashboard.
+- Console-style dashboard with explicit development/research platform statuses.
 - Game-file selection through Android's Storage Access Framework.
 - Persistent local library of document references; source files are not copied or modified.
-- Native C++ runtime bootstrap connected through JNI.
-- Initial versioned C ABI starting point.
-- PSP MIPS/Allegrex integer interpreter subset, linked into the Android native runtime build.
-- Native CMake tests for arithmetic, memory access, branch delay slots, alignment faults, and overflow.
-- GitHub Actions workflow for native tests and Android debug assembly.
+- Native C++ runtime connected through JNI.
+- Versioned C ABI for core registration, core enumeration, and session lifecycle.
+- Session state machine: created, content loaded, running, paused, stopped, and faulted.
+- Host-native mock core tests for registry and session transitions.
+- PSP MIPS/Allegrex integer interpreter subset linked into the Android native runtime build.
+- Host-native CPU tests for arithmetic, memory, branch delay slots, alignment, and overflow.
+- GitHub Actions workflow for native tests and Android debug APK assembly.
 
 ## Current limitations
 
-The PSP interpreter is a CPU subsystem only. VFPU, coprocessors, full memory mapping, interrupts, timers, DMA, system services, graphics, audio, media loading, and game execution are not implemented. The runtime reports zero registered emulator cores. Imported files cannot be launched yet.
-
-See [PSP implementation status](emulators/psp/README.md).
+The PSP interpreter is a CPU subsystem only. It is not registered as a playable core and cannot boot or run PSP games. VFPU, complete Allegrex coverage, PSP memory mapping, MMIO, interrupts, timers, DMA, system services, graphics, audio, media loading, and game execution remain unimplemented. The core registry is available, but no production emulator core is registered. Imported files cannot be launched.
 
 ## Console targets
 
 | Console | Status | Direction |
 |---|---|---|
-| PSP | CPU interpreter subset only | First production emulator target |
-| PS3 | Not implemented | Later feasibility gate |
-| PS4 | Not implemented | Later feasibility gate |
+| PSP | CPU interpreter foundation | First production emulator target |
+| PS3 | Research / feasibility | Later |
+| PS4 | Research / feasibility | Later |
 | PS5 | Research only | Long-term research |
 
 Android is first. Windows, Linux, macOS, and iOS are later platform tracks subject to separate feasibility and compatibility testing.
@@ -51,10 +51,10 @@ gradle --no-daemon :app:assembleDebug
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Product direction
+## Product constraints
 
 The shared application owns library, input, session, saves, settings, diagnostics, and core discovery. Each console has an independent emulator core behind a versioned interface. PSP is first; PS3 and PS4 require feasibility gates; PS5 remains research-only.
 
 vR does not bundle games, firmware, BIOS files, encryption keys, or proprietary system software. Import only content you are legally entitled to use.
 
-See [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and [LICENSING.md](LICENSING.md).
+See [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), [BUILD_PLAN.md](BUILD_PLAN.md), and [LICENSING.md](LICENSING.md).
