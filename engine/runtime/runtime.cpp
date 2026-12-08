@@ -21,13 +21,6 @@ void clear_error(char* buffer, uint32_t capacity) {
     if (buffer != nullptr && capacity > 0) buffer[0] = '\0';
 }
 
-void set_error(char* buffer, uint32_t capacity, const char* message) {
-    if (buffer == nullptr || capacity == 0) return;
-    const auto length = std::min<std::size_t>(std::strlen(message), capacity - 1u);
-    std::memcpy(buffer, message, length);
-    buffer[length] = '\0';
-}
-
 bool valid_text(const char* value, std::size_t capacity) {
     return value != nullptr && value[0] != '\0' &&
            std::memchr(value, '\0', capacity) != nullptr;
