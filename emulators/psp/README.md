@@ -27,7 +27,7 @@ ctest --test-dir build/native --output-on-failure
 
 - Full Allegrex instruction coverage and PSP-specific extensions.
 - PRX relocations, imports/exports, module startup, VFPU and coprocessor execution. PBP parsing does not implement PRX decryption or compression handling.
-- HI/LO multiply/divide instructions and complete exception behavior.
+- Complete exception behavior.
 - MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
 - PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
 - Save data, networking, firmware/content management, and game compatibility.
