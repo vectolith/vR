@@ -19,8 +19,8 @@ std::vector<std::uint8_t> make_pbp() {
     std::vector<std::uint8_t> image(48, 0);
     image[1] = 'P'; image[2] = 'B'; image[3] = 'P';
     put32(image, 4, 0x00010000u);
-    for (std::size_t i = 0; i < 8; ++i) put32(image, 8 + i * 4, 40u);
-    put32(image, 8 + 6 * 4, 44u);
+    for (std::size_t i = 0; i < 8; ++i) put32(image, 8 + i * 4, 44u);
+    put32(image, 8, 40u);
     put32(image, 8 + 7 * 4, 48u);
     image[40] = 0x53; image[41] = 0x46; image[42] = 0x4Fu; image[43] = 0x00u;
     return image;
