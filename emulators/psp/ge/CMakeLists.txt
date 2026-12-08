@@ -3,6 +3,7 @@ add_library(vr_psp_ge STATIC
     psp_ge_raster.cpp
     psp_ge_registers.cpp
     psp_ge_target.cpp
+    psp_ge_transform.cpp
     psp_ge_texture.cpp
     psp_ge_vertex.cpp
 )

@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "psp_ge_transform.h"
+
 namespace vr::psp {
 
 // Hardware command ids as they appear in the high 8 bits of a GE display-list
@@ -211,6 +213,7 @@ struct GeState {
     std::uint32_t base{0};
 
     std::uint32_t vertex_type{0};
+    std::uint32_t index_address{0};
     std::uint32_t shade_mode{0};
     std::uint32_t cull_mode{0};
     bool cull_face_enabled{false};
@@ -236,6 +239,8 @@ struct GeState {
     float texture_offset_v{0.0f};
 
     bool alpha_blend_enabled{false};
+    GeTransformState transform{};
+
     std::uint32_t blend_mode{0};
     std::uint32_t blend_fixed_a{0};
     std::uint32_t blend_fixed_b{0};

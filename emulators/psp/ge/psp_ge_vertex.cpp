@@ -5,21 +5,6 @@
 namespace vr::psp {
 namespace {
 
-// VTYPE bits.
-constexpr std::uint32_t kTexFormat0 = 1u << 0;
-constexpr std::uint32_t kTexFormat1 = 1u << 1;
-constexpr std::uint32_t kColorFormat0 = 1u << 2;
-constexpr std::uint32_t kColorFormat1 = 1u << 3;
-constexpr std::uint32_t kNormalFormat = 1u << 4;
-constexpr std::uint32_t kPositionFormat = 1u << 5;
-constexpr std::uint32_t kBoneWeightShift = 6;
-constexpr std::uint32_t kBoneWeightMask = 0x7u << kBoneWeightShift;
-constexpr std::uint32_t kHasTexCoord = 1u << 9;
-constexpr std::uint32_t kHasColor = 1u << 10;
-constexpr std::uint32_t kHasNormal = 1u << 11;
-constexpr std::uint32_t kPosition3D = 1u << 12;
-constexpr std::uint32_t kMorphEnable = 1u << 14;
-
 [[nodiscard]] float fixed12_4(std::int16_t value) noexcept {
     return static_cast<float>(value) / 16.0f;
 }
@@ -64,25 +49,43 @@ constexpr std::uint32_t kMorphEnable = 1u << 14;
 } // namespace
 
 std::size_t ge_vertex_word_count(std::uint32_t vertex_type) noexcept {
-    // Unsupported features: morph, bone weights, normals (lighting).
-    if ((vertex_type & kMorphEnable) != 0) return 0;
-    if ((vertex_type & kBoneWeightMask) != 0) return 0;
-    if ((vertex_type & kHasNormal) != 0) return 0;
+    if ((vertex_type & kMorphCountMask) != 0) return 0;
+    if ((vertex_type & kWeightCountMask) != 0) return 0;
+    if ((vertex_type & kWeightMask) != 0) return 0;
+    if ((vertex_type & kNormalMask) != 0) return 0;
+    if ((vertex_type & kPositionMask) == 0) return 0;
 
     std::size_t words = 0;
 
-    if ((vertex_type & kHasTexCoord) != 0) {
-        const bool wide = (vertex_type & kTexFormat1) != 0;
-        words += (wide || (vertex_type & kTexFormat0) != 0) ? 2u : 1u;
+    switch (vertex_type & kTexCoordMask) {
+    case kTexCoordFloat: words += 2u; break;
+    case kTexCoord16Bit: words += 1u; break;
+    case kTexCoord8Bit: words += 1u; break;
+    default: break; // no texture coordinates
     }
-    if ((vertex_type & kHasColor) != 0) words += 1u;
 
-    if ((vertex_type & kPositionFormat) != 0) {
-        words += (vertex_type & kPosition3D) != 0 ? 3u : 2u;
-    } else {
-        words += (vertex_type & kPosition3D) != 0 ? 2u : 1u;
+    if ((vertex_type & kColorMask) != 0) words += 1u;
+
+    switch (vertex_type & kPositionMask) {
+    case kPositionFloat: words += 3u; break;
+    case kPosition16Bit: words += 2u; break;
+    case kPosition8Bit: words += 1u; break;
+    default: return 0;
     }
+
     return words;
+}
+
+GeIndexType ge_index_type(std::uint32_t vertex_type) noexcept {
+    switch (vertex_type & kIndexMask) {
+    case kIndex8Bit: return GeIndexType::U8;
+    case kIndex16Bit: return GeIndexType::U16;
+    default: return GeIndexType::None;
+    }
+}
+
+bool ge_vertex_is_through(std::uint32_t vertex_type) noexcept {
+    return (vertex_type & kThrough) != 0;
 }
 
 GeVertexLayout ge_decode_vertex(std::uint32_t vertex_type,
@@ -95,47 +98,58 @@ GeVertexLayout ge_decode_vertex(std::uint32_t vertex_type,
     std::size_t index = 0;
     out = GeVertex{};
 
-    if ((vertex_type & kHasTexCoord) != 0) {
-        const bool wide = (vertex_type & kTexFormat1) != 0;
-        if (wide) {
-            out.texture[0] = read_float(words[index]);
-            out.texture[1] = read_float(words[index + 1]);
-            index += 2;
-        } else if ((vertex_type & kTexFormat0) != 0) {
-            const std::uint32_t word = words[index++];
-            out.texture[0] = static_cast<float>(word & 0xFFFFu) / 32768.0f;
-            out.texture[1] = static_cast<float>((word >> 16) & 0xFFFFu) / 32768.0f;
-        } else {
-            const std::uint32_t word = words[index++];
-            out.texture[0] = static_cast<float>(word & 0xFFu) / 128.0f;
-            out.texture[1] = static_cast<float>((word >> 8) & 0xFFu) / 128.0f;
-        }
+    switch (vertex_type & kTexCoordMask) {
+    case kTexCoordFloat:
+        out.texture[0] = read_float(words[index]);
+        out.texture[1] = read_float(words[index + 1]);
+        index += 2;
+        break;
+    case kTexCoord16Bit: {
+        const std::uint32_t word = words[index++];
+        out.texture[0] = static_cast<float>(static_cast<std::int16_t>(word & 0xFFFFu)) / 32768.0f;
+        out.texture[1] = static_cast<float>(static_cast<std::int16_t>((word >> 16) & 0xFFFFu)) / 32768.0f;
+        break;
+    }
+    case kTexCoord8Bit: {
+        const std::uint32_t word = words[index++];
+        // 8-bit texture coordinates are unsigned, spanning 0..2 texture widths.
+        out.texture[0] = static_cast<float>(word & 0xFFu) / 128.0f;
+        out.texture[1] = static_cast<float>((word >> 8) & 0xFFu) / 128.0f;
+        break;
+    }
+    default: break;
     }
 
-    if ((vertex_type & kHasColor) != 0) {
-        const std::uint32_t raw = words[index++];
-        if ((vertex_type & kColorFormat1) != 0) {
-            out.color = decode_4444(raw);
-        } else if ((vertex_type & kColorFormat0) != 0) {
-            out.color = decode_5551(raw);
-        } else {
-            out.color = decode_5650(raw);
-        }
+    switch (vertex_type & kColorMask) {
+    case kColor8888: out.color = words[index++] | 0xFF000000u; break;
+    case kColor4444: out.color = decode_4444(words[index++]); break;
+    case kColor5551: out.color = decode_5551(words[index++]); break;
+    case kColor565: out.color = decode_5650(words[index++]); break;
+    default: break;
     }
 
-    if ((vertex_type & kPositionFormat) != 0) {
-        const bool three_d = (vertex_type & kPosition3D) != 0;
+    switch (vertex_type & kPositionMask) {
+    case kPositionFloat:
         out.position[0] = read_float(words[index]);
         out.position[1] = read_float(words[index + 1]);
-        out.position[2] = three_d ? read_float(words[index + 2]) : 0.0f;
-        index += three_d ? 3u : 2u;
-    } else {
-        const std::uint32_t first = words[index++];
-        out.position[0] = fixed12_4(static_cast<std::int16_t>(first & 0xFFFFu));
-        out.position[1] = fixed12_4(static_cast<std::int16_t>((first >> 16) & 0xFFFFu));
-        if ((vertex_type & kPosition3D) != 0) {
-            out.position[2] = fixed12_4(static_cast<std::int16_t>(words[index++] & 0xFFFFu));
-        }
+        out.position[2] = read_float(words[index + 2]);
+        break;
+    case kPosition16Bit: {
+        const std::uint32_t low = words[index];
+        const std::uint32_t high = words[index + 1];
+        out.position[0] = fixed12_4(static_cast<std::int16_t>(low & 0xFFFFu));
+        out.position[1] = fixed12_4(static_cast<std::int16_t>((low >> 16) & 0xFFFFu));
+        out.position[2] = fixed12_4(static_cast<std::int16_t>(high & 0xFFFFu));
+        break;
+    }
+    case kPosition8Bit: {
+        const std::uint32_t word = words[index];
+        out.position[0] = static_cast<float>(static_cast<std::int8_t>(word & 0xFFu)) / 16.0f;
+        out.position[1] = static_cast<float>(static_cast<std::int8_t>((word >> 8) & 0xFFu)) / 16.0f;
+        out.position[2] = static_cast<float>(static_cast<std::int8_t>((word >> 16) & 0xFFu)) / 16.0f;
+        break;
+    }
+    default: return GeVertexLayout::Unsupported;
     }
 
     return GeVertexLayout::Supported;

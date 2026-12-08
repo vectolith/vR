@@ -185,11 +185,13 @@ void GeRasterizer::shade(int x, int y, float z, float u, float v, std::uint32_t 
 }
 
 void GeRasterizer::draw_point(const GeRasterVertex& vertex) {
+    if (vertex.discard) return;
     shade(static_cast<int>(std::floor(vertex.x)), static_cast<int>(std::floor(vertex.y)), vertex.z,
           vertex.u, vertex.v, vertex.color);
 }
 
 void GeRasterizer::draw_line(const GeRasterVertex& a, const GeRasterVertex& b) {
+    if (a.discard || b.discard) return;
     const float dx = b.x - a.x;
     const float dy = b.y - a.y;
     const float steps = std::max(std::fabs(dx), std::fabs(dy));
@@ -212,6 +214,7 @@ void GeRasterizer::draw_line(const GeRasterVertex& a, const GeRasterVertex& b) {
 
 void GeRasterizer::draw_triangle(const GeRasterVertex& a, const GeRasterVertex& b,
                                  const GeRasterVertex& c) {
+    if (a.discard || b.discard || c.discard) return;
     ++stats_.triangles;
 
     float area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
@@ -291,6 +294,7 @@ void GeRasterizer::draw_triangle(const GeRasterVertex& a, const GeRasterVertex& 
 }
 
 void GeRasterizer::draw_sprite(const GeRasterVertex& top_left, const GeRasterVertex& bottom_right) {
+    if (top_left.discard || bottom_right.discard) return;
     const auto corner = [](float x, float y, float u, float v, const GeRasterVertex& source) {
         GeRasterVertex out = source;
         out.x = x;

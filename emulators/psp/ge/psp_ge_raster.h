@@ -18,6 +18,7 @@ struct GeRasterVertex {
     float v{0.0f};
     std::uint32_t color{0xFFFFFFFFu};
     float inv_w{1.0f};
+    bool discard{false}; // vertex projected behind the eye
 };
 
 struct GeRasterStats {

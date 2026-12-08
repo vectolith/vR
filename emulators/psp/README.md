@@ -48,9 +48,16 @@ Implemented:
   desynchronising silently.
 - Primitives: points, lines, line strip, triangles, triangle strip, triangle
   fan, sprites.
-- Vertex decoding for the common VTYPE layouts: u8/u16/float texture
-  coordinates, 5650/5551/4444 colours, s16 12.4 or float positions. Layouts that
-  need normals, bone weights, or morph targets are reported unsupported.
+- Vertex decoding against the hardware VTYPE layout: u8/u16/float texture
+  coordinates, 5650/5551/4444/8888 colours, 8-bit, s16 12.4, and float
+  positions. Layouts that need normals, bone weights, or morph targets are
+  reported unsupported.
+- Indexed vertex streams: u8 and u16 index arrays addressed by IADDR, with the
+  index cursor advancing exactly like the hardware's.
+- The vertex transform unit: world, view, projection, and texture matrices
+  streamed 24-bit float per word, viewport scale/centre registers, and the
+  model to screen-space projection including back-face w rejection. VTYPE bit 23
+  selects through-mode (screen-space vertices) or transform-mode.
 - Rasterisation with scissor, depth test against the 16-bit z buffer, min/max z
   clamping, alpha test, alpha blending (source/destination/fixed factors with
   add, subtract, min, max, and abs-difference operations), flat and Gouraud
@@ -59,11 +66,9 @@ Implemented:
   8888, CLUT4, and CLUT8 with the GE texture functions (modulate, decal, blend,
   replace) and repeat/clamp wrapping.
 
-Not implemented: the vertex transform unit (vertex data is consumed as
-screen-space coordinates), lighting, fog, dithering, swizzled textures,
-bilinear/trilinear filtering, bezier/spline patches, indexed vertex streams,
-and GE texture transfers. Those report as unsupported rather than being
-approximated.
+Not implemented: lighting and normals, fog, dithering, swizzled texture
+layouts, bezier/spline patches, skinning, and GE texture transfers. Those
+report as unsupported rather than being approximated.
 
 ## Runtime integration
 

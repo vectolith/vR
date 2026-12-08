@@ -49,6 +49,7 @@ public:
     [[nodiscard]] GeRasterizer& rasterizer() noexcept { return rasterizer_; }
     [[nodiscard]] const GeRasterizer& rasterizer() const noexcept { return rasterizer_; }
     [[nodiscard]] std::uint32_t vertex_address() const noexcept { return vertex_address_; }
+    [[nodiscard]] std::uint32_t index_address() const noexcept { return index_address_; }
 
     GeListResult run(std::uint32_t list_address, std::uint32_t max_commands = 1u << 20);
 
@@ -61,6 +62,7 @@ private:
     GeVramTarget target_;
     GeRasterizer rasterizer_;
     std::uint32_t vertex_address_{0};
+    std::uint32_t index_address_{0};
     std::vector<std::uint32_t> scratch_;
 };
 

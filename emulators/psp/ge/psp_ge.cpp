@@ -42,12 +42,24 @@ GeContext::GeContext(PspMemory& memory, GeRasterTarget& target)
 
 GeRasterVertex GeContext::to_raster(const GeVertex& vertex) const noexcept {
     GeRasterVertex out;
-    out.x = vertex.position[0] + static_cast<float>(state_.offset_x) / 16.0f;
-    out.y = vertex.position[1] + static_cast<float>(state_.offset_y) / 16.0f;
 
-    const float z = vertex.position[2];
-    const float z16 = (z >= -1.0f && z <= 1.0f) ? z * 65535.0f : z;
-    out.z = std::clamp(z16 / 65535.0f, 0.0f, 1.0f);
+    if (!ge_vertex_is_through(state_.vertex_type) && state_.transform.projection_loaded) {
+        float screen[3]{0.0f, 0.0f, 0.0f};
+        if (!ge_transform_project(state_.transform, vertex.position, screen)) {
+            out.discard = true;
+        } else {
+            out.x = screen[0];
+            out.y = screen[1];
+            out.z = std::clamp(screen[2], 0.0f, 1.0f);
+        }
+    } else {
+        out.x = vertex.position[0] + static_cast<float>(state_.offset_x) / 16.0f;
+        out.y = vertex.position[1] + static_cast<float>(state_.offset_y) / 16.0f;
+
+        const float z = vertex.position[2];
+        const float z16 = (z >= -1.0f && z <= 1.0f) ? z * 65535.0f : z;
+        out.z = std::clamp(z16 / 65535.0f, 0.0f, 1.0f);
+    }
 
     out.u = vertex.texture[0];
     out.v = vertex.texture[1];
@@ -68,29 +80,67 @@ void GeContext::draw_primitive(std::uint32_t type, std::uint32_t count, GeListRe
     std::vector<GeVertex> vertices;
     vertices.reserve(count);
 
-    std::uint32_t address = vertex_address_;
-    for (std::uint32_t i = 0; i < count; ++i) {
+    const std::uint32_t stride = static_cast<std::uint32_t>(words_per_vertex * 4u);
+
+    const auto read_vertex = [&](std::uint32_t slot, GeVertex& out) -> bool {
+        const std::uint32_t address = vertex_address_ + slot * stride;
         scratch_.assign(words_per_vertex, 0);
         for (std::size_t word = 0; word < words_per_vertex; ++word) {
             std::uint32_t value = 0;
-            if (!memory_.read_u32(address + static_cast<std::uint32_t>(word * 4), value)) {
-                result.status = GeListStatus::InvalidAddress;
-                return;
+            if (!memory_.read_u32(address + static_cast<std::uint32_t>(word * 4u), value)) {
+                return false;
             }
             scratch_[word] = value;
         }
-        address += static_cast<std::uint32_t>(words_per_vertex * 4);
+        return ge_decode_vertex(state_.vertex_type, scratch_.data(), scratch_.size(), out) ==
+               GeVertexLayout::Supported;
+    };
 
-        GeVertex vertex;
-        if (ge_decode_vertex(state_.vertex_type, scratch_.data(), scratch_.size(), vertex) !=
-            GeVertexLayout::Supported) {
-            result.status = GeListStatus::UnsupportedVertexLayout;
-            return;
+    const auto read_index = [&](std::uint32_t address, std::uint32_t width) -> std::uint32_t {
+        std::uint32_t low = 0;
+        std::uint32_t high = 0;
+        const std::uint32_t aligned = address & ~3u;
+        if (!memory_.read_u32(aligned, low)) return 0xFFFFFFFFu;
+        const std::uint32_t shift = (address & 3u) * 8u;
+        std::uint32_t value = low >> shift;
+        if (shift != 0u && width == 2u) {
+            if (!memory_.read_u32(aligned + 4u, high)) return 0xFFFFFFFFu;
+            value |= high << (32u - shift);
         }
-        vertices.push_back(vertex);
-    }
+        return width == 1u ? (value & 0xFFu) : (value & 0xFFFFu);
+    };
 
-    vertex_address_ = address;
+    const GeIndexType index_type = ge_index_type(state_.vertex_type);
+
+    if (index_type == GeIndexType::None) {
+        for (std::uint32_t i = 0; i < count; ++i) {
+            GeVertex vertex;
+            if (!read_vertex(i, vertex)) {
+                result.status = GeListStatus::InvalidAddress;
+                return;
+            }
+            vertices.push_back(vertex);
+        }
+        vertex_address_ += count * stride;
+    } else {
+        const std::uint32_t width = index_type == GeIndexType::U8 ? 1u : 2u;
+        std::uint32_t cursor = index_address_;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint32_t slot = read_index(cursor, width);
+            cursor += width;
+            if (slot == 0xFFFFFFFFu) {
+                result.status = GeListStatus::InvalidAddress;
+                return;
+            }
+            GeVertex vertex;
+            if (!read_vertex(slot, vertex)) {
+                result.status = GeListStatus::InvalidAddress;
+                return;
+            }
+            vertices.push_back(vertex);
+        }
+        index_address_ = cursor;
+    }
     ++result.draw_calls;
     result.vertices += count;
 
@@ -178,6 +228,10 @@ GeListResult GeContext::run(std::uint32_t list_address, std::uint32_t max_comman
             vertex_address_ = memory_.contains(PspMemory::kRamBase + argument, 4)
                                   ? PspMemory::kRamBase + argument
                                   : PspMemory::kVramBase + argument;
+            break;
+        case GeCommand::Iaddr:
+            index_address_ = PspMemory::kRamBase + argument;
+            state_.index_address = index_address_;
             break;
         case GeCommand::Prim:
             draw_primitive((argument >> kPrimTypeShift) & kPrimTypeMask,

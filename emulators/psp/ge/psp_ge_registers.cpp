@@ -109,9 +109,11 @@ bool GeState::write_command(GeCommand command, std::uint32_t argument) {
         return true;
     case GeCommand::OffsetX:
         offset_x = static_cast<std::int8_t>(argument >> 16);
+        transform.offset_x = offset_x;
         return true;
     case GeCommand::OffsetY:
         offset_y = static_cast<std::int8_t>(argument >> 16);
+        transform.offset_y = offset_y;
         return true;
     case GeCommand::Origin:
         origin = argument;
@@ -121,6 +123,49 @@ bool GeState::write_command(GeCommand command, std::uint32_t argument) {
         return true;
     case GeCommand::VertexType:
         vertex_type = argument;
+        return true;
+    case GeCommand::WorldMatrixNumber:
+        transform.world_number = argument & 7u;
+        return true;
+    case GeCommand::WorldMatrixData:
+        transform.write_matrix(GeMatrixSlot::World, argument);
+        return true;
+    case GeCommand::ViewMatrixNumber:
+        transform.view_number = argument & 7u;
+        return true;
+    case GeCommand::ViewMatrixData:
+        transform.write_matrix(GeMatrixSlot::View, argument);
+        return true;
+    case GeCommand::ProjMatrixNumber:
+        transform.projection_number = argument & 0xFu;
+        // Loading a projection matrix replaces whatever was there.
+        if (transform.projection_loaded) {
+            transform.reset_matrix(GeMatrixSlot::Projection);
+        }
+        return true;
+    case GeCommand::ProjMatrixData:
+        transform.write_matrix(GeMatrixSlot::Projection, argument);
+        return true;
+    case GeCommand::TgenMatrixData:
+        transform.write_matrix(GeMatrixSlot::Texture, argument);
+        return true;
+    case GeCommand::ViewportXScale:
+        transform.viewport_scale[0] = ge_float24(argument);
+        return true;
+    case GeCommand::ViewportYScale:
+        transform.viewport_scale[1] = ge_float24(argument);
+        return true;
+    case GeCommand::ViewportZScale:
+        transform.viewport_scale[2] = ge_float24(argument);
+        return true;
+    case GeCommand::ViewportXCenter:
+        transform.viewport_center[0] = ge_float24(argument);
+        return true;
+    case GeCommand::ViewportYCenter:
+        transform.viewport_center[1] = ge_float24(argument);
+        return true;
+    case GeCommand::ViewportZCenter:
+        transform.viewport_center[2] = ge_float24(argument);
         return true;
     case GeCommand::ShadeMode:
         shade_mode = argument & 1u;
