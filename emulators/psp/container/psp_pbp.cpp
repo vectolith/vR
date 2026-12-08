@@ -1,5 +1,7 @@
 #include "psp_pbp.h"
 
+#include <limits>
+
 namespace vr::psp {
 namespace {
 constexpr std::size_t kHeaderSize = 40;
@@ -32,7 +34,7 @@ PspPbpStatus PspPbpParser::parse(
     if (image.data() == nullptr || image.size() < kHeaderSize) {
         return PspPbpStatus::InvalidArgument;
     }
-    if (image[0] != 0x00u || image[1] != 'P' || image[2] != 'B' || image[3] != 'P') {
+    if (image.size() > std::numeric_limits<std::uint32_t>::max()) {\n        return PspPbpStatus::InvalidSectionTable;\n    }\n    if (image[0] != 0x00u || image[1] != 'P' || image[2] != 'B' || image[3] != 'P') {
         return PspPbpStatus::InvalidMagic;
     }
 
