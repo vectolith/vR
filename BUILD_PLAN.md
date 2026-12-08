@@ -76,3 +76,19 @@ A task is complete only when implementation is committed/reviewed, relevant test
 
 ## First release gate
 The first release candidate is Android PSP-focused. Do not show PS3/PS4/PS5 entries as playable unless a functioning core exists and has a published compatibility status. Experimental features must be labeled and disabled when host requirements are unmet.
+
+## Implementation checkpoint — 2026-12-08
+
+- [x] Android Gradle application module and Compose dashboard.
+- [x] SAF-based game-file selection and persisted URI library.
+- [x] JNI bridge and native runtime bootstrap.
+- [x] Initial versioned C ABI declarations.
+- [x] PSP integer CPU interpreter subset and host-native CMake test executable.
+- [x] Android native build links the PSP CPU library.
+- [ ] Complete Allegrex instruction coverage and exception model.
+- [ ] Implement PSP memory map, MMIO, interrupts, timers, DMA, and scheduler.
+- [ ] Implement PSP system services, graphics, audio, and media loading.
+- [ ] Register a complete PSP core through the core API.
+- [ ] Launch and validate legally obtained PSP homebrew/test content on Android devices.
+
+The native CPU test executable was built locally with CMake/GCC and passed its current test suite. The Android Gradle build has not yet been verified in CI; the repository workflow is configured, but no GitHub Actions run was returned during this session.
