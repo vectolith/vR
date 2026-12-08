@@ -86,11 +86,13 @@ PspElfLoadStatus PspElfLoader::load(
         std::uint32_t virtual_address = 0;
         std::uint32_t file_size = 0;
         std::uint32_t memory_size = 0;
+        std::uint32_t flags = 0;
         std::uint32_t alignment = 0;
         if (!read_u32(image, offset, kind) || !read_u32(image, offset + 4, file_offset) ||
             !read_u32(image, offset + 8, virtual_address) ||
             !read_u32(image, offset + 16, file_size) ||
             !read_u32(image, offset + 20, memory_size) ||
+            !read_u32(image, offset + 24, flags) ||
             !read_u32(image, offset + 28, alignment)) {
             return PspElfLoadStatus::InvalidProgramHeader;
         }
@@ -106,7 +108,8 @@ PspElfLoadStatus PspElfLoader::load(
         if (!memory.contains(virtual_address, memory_size)) return PspElfLoadStatus::UnmappedSegment;
 
         const std::uint64_t segment_end = static_cast<std::uint64_t>(virtual_address) + memory_size;
-        if (entry >= virtual_address && static_cast<std::uint64_t>(entry) < segment_end) {
+        if ((flags & 1u) != 0u && entry >= virtual_address &&
+            static_cast<std::uint64_t>(entry) < segment_end) {
             entry_is_loaded = true;
         }
         total_loaded += memory_size;
