@@ -41,6 +41,10 @@ MipsCpu::MipsCpu(std::size_t memory_size) : memory_(memory_size, 0) {
     reset();
 }
 
+MipsCpu::MipsCpu(PspMemory& memory) : bus_(&memory) {
+    reset();
+}
+
 void MipsCpu::reset(std::uint32_t entry_point) {
     for (auto& value : registers_) value = 0;
     pc_ = entry_point;
@@ -71,17 +75,20 @@ void MipsCpu::set_reg(std::uint32_t index, std::uint32_t value) {
 }
 
 bool MipsCpu::valid_range(std::uint32_t address, std::size_t width) const {
+    if (bus_ != nullptr) return bus_->contains(address, width);
     const auto start = static_cast<std::size_t>(address);
     return start <= memory_.size() && width <= memory_.size() - start;
 }
 
 bool MipsCpu::read_u8(std::uint32_t address, std::uint8_t& value) const {
+    if (bus_ != nullptr) return bus_->read_u8(address, value);
     if (!valid_range(address, 1)) return false;
     value = memory_[address];
     return true;
 }
 
 bool MipsCpu::read_u16(std::uint32_t address, std::uint16_t& value) const {
+    if (bus_ != nullptr) return bus_->read_u16(address, value);
     if ((address & 1u) != 0u || !valid_range(address, 2)) return false;
     value = static_cast<std::uint16_t>(memory_[address]) |
             static_cast<std::uint16_t>(static_cast<std::uint16_t>(memory_[address + 1u]) << 8u);
@@ -89,6 +96,7 @@ bool MipsCpu::read_u16(std::uint32_t address, std::uint16_t& value) const {
 }
 
 bool MipsCpu::read_u32(std::uint32_t address, std::uint32_t& value) const {
+    if (bus_ != nullptr) return bus_->read_u32(address, value);
     if ((address & 3u) != 0u || !valid_range(address, 4)) return false;
     value = static_cast<std::uint32_t>(memory_[address]) |
             (static_cast<std::uint32_t>(memory_[address + 1u]) << 8u) |
@@ -98,12 +106,14 @@ bool MipsCpu::read_u32(std::uint32_t address, std::uint32_t& value) const {
 }
 
 bool MipsCpu::write_u8(std::uint32_t address, std::uint8_t value) {
+    if (bus_ != nullptr) return bus_->write_u8(address, value);
     if (!valid_range(address, 1)) return false;
     memory_[address] = value;
     return true;
 }
 
 bool MipsCpu::write_u16(std::uint32_t address, std::uint16_t value) {
+    if (bus_ != nullptr) return bus_->write_u16(address, value);
     if ((address & 1u) != 0u || !valid_range(address, 2)) return false;
     memory_[address] = static_cast<std::uint8_t>(value & 0xFFu);
     memory_[address + 1u] = static_cast<std::uint8_t>((value >> 8u) & 0xFFu);
@@ -111,6 +121,7 @@ bool MipsCpu::write_u16(std::uint32_t address, std::uint16_t value) {
 }
 
 bool MipsCpu::write_u32(std::uint32_t address, std::uint32_t value) {
+    if (bus_ != nullptr) return bus_->write_u32(address, value);
     if ((address & 3u) != 0u || !valid_range(address, 4)) return false;
     for (std::uint32_t i = 0; i < 4u; ++i) {
         memory_[address + i] = static_cast<std::uint8_t>((value >> (i * 8u)) & 0xFFu);
