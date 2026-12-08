@@ -173,6 +173,9 @@ CpuFault MipsCpu::step() {
         case 0x00: set_reg(rd, rhs << shamt); break; // SLL
         case 0x02: set_reg(rd, rhs >> shamt); break; // SRL
         case 0x03: set_reg(rd, static_cast<std::uint32_t>(static_cast<std::int32_t>(rhs) >> shamt)); break; // SRA
+        case 0x04: set_reg(rd, rhs << (lhs & 0x1Fu)); break; // SLLV
+        case 0x06: set_reg(rd, rhs >> (lhs & 0x1Fu)); break; // SRLV
+        case 0x07: set_reg(rd, static_cast<std::uint32_t>(static_cast<std::int32_t>(rhs) >> (lhs & 0x1Fu))); break; // SRAV
         case 0x08: branch_to(lhs, executing_delay_slot); break; // JR
         case 0x09: set_reg(rd, current_pc + 8u); branch_to(lhs, executing_delay_slot); break; // JALR
         case 0x0A: if (rhs == 0u) set_reg(rd, lhs); break; // MOVZ
@@ -233,6 +236,24 @@ CpuFault MipsCpu::step() {
         default: fault_ = CpuFault::ReservedInstruction; break;
         }
         break;
+    case 0x01: { // REGIMM
+        const auto target = pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u);
+        const auto signed_lhs = static_cast<std::int32_t>(lhs);
+        bool taken = false;
+        bool link = false;
+        switch (rt) {
+        case 0x00: taken = signed_lhs < 0; break; // BLTZ
+        case 0x01: taken = signed_lhs >= 0; break; // BGEZ
+        case 0x10: taken = signed_lhs < 0; link = true; break; // BLTZAL
+        case 0x11: taken = signed_lhs >= 0; link = true; break; // BGEZAL
+        default: fault_ = CpuFault::ReservedInstruction; break;
+        }
+        if (fault_ == CpuFault::None) {
+            if (taken && link) set_reg(31u, current_pc + 8u);
+            branch_to(taken ? target : next_pc_, executing_delay_slot);
+        }
+        break;
+    }
     case 0x02: // J
     case 0x03: { // JAL
         const std::uint32_t target = ((current_pc + 4u) & 0xF0000000u) | ((instruction & 0x03FFFFFFu) << 2u);
