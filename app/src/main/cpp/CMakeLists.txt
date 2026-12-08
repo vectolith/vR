@@ -3,6 +3,7 @@ project(vr_runtime LANGUAGES C CXX)
 
 add_library(vr_runtime SHARED
     runtime.cpp
+    jni_bridge.cpp
 )
 
 target_include_directories(vr_runtime PUBLIC
