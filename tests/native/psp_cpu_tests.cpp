@@ -83,6 +83,35 @@ void test_alignment_fault() {
     expect(cpu.step() == CpuFault::MisalignedData, "misaligned word load faults");
 }
 
+
+void test_untaken_branch_still_has_delay_slot() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x09, 0, 1, 1),           // addiu r1, zero, 1
+        i_type(0x04, 1, 0, 1),           // beq r1, zero, +1 (not taken)
+        i_type(0x09, 0, 2, 4),           // delay slot
+        i_type(0x09, 0, 3, 5)            // fall-through
+    }), "load untaken branch program");
+
+    expect(cpu.step() == CpuFault::None, "prepare untaken branch");
+    expect(cpu.step() == CpuFault::None, "execute untaken branch");
+    expect(cpu.step() == CpuFault::None, "execute untaken branch delay slot");
+    expect(cpu.reg(2) == 4 && cpu.pc() == 12, "untaken branch delay slot executes");
+    expect(cpu.step() == CpuFault::None && cpu.reg(3) == 5, "untaken branch falls through");
+}
+
+void test_control_transfer_in_delay_slot() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x04, 0, 0, 1),           // beq zero, zero, +1
+        0x08000000u                      // j 0 in the delay slot
+    }), "load nested control transfer program");
+
+    expect(cpu.step() == CpuFault::None, "execute outer branch");
+    expect(cpu.step() == CpuFault::ControlTransferInDelaySlot,
+           "control transfer in a delay slot is rejected");
+}
+
 void test_signed_overflow() {
     MipsCpu cpu(256);
     cpu.set_reg(1, 0x7FFFFFFFu);
@@ -97,6 +126,8 @@ int main() {
     test_load_store();
     test_alignment_fault();
     test_signed_overflow();
+    test_untaken_branch_still_has_delay_slot();
+    test_control_transfer_in_delay_slot();
 
     if (failures != 0) {
         std::cerr << failures << " test(s) failed\n";
