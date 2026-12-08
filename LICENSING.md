@@ -8,7 +8,7 @@ Choose and document a project license before public source or binary distributio
 For every dependency or imported source file, record exact upstream project/revision, license identifier and text, copyright/attribution notices, modification history, source-distribution obligations, and compatibility with the intended distribution model.
 
 ## Candidate emulator projects
-PPSSPP (PSP), RPCS3 (PS3), and shadPS4 (PS4) are candidates for evaluation, not automatic dependencies. Verify exact revision, current license, dependency licenses, platform support, redistribution rights, source obligations, trademarks, and maintenance status before adoption. Any PS5 research dependency requires the same review. Do not copy code or bundle binaries before approval.
+PPSSPP (PSP), RPCS3 (PS3), shadPS4 (PS4), and KytyPS5 (PS5) are candidates for evaluation, not automatic dependencies. The current feasibility assessment prefers PPSSPP as the PSP production-core candidate, subject to the unresolved project-license/distribution gate. Verify exact revision, current license, dependency licenses, platform support, redistribution rights, source obligations, trademarks, and maintenance status before adoption. Any PS5 research dependency requires the same review. Do not copy code or bundle binaries before approval.
 
 ## Firmware, keys, and games
 vR must not distribute commercial game images/assets, proprietary firmware/system software, console encryption keys, or unauthorized download links/archives. Import workflows may accept user-supplied files only where lawful. Users are responsible for having the rights required in their jurisdiction. UI copy must not imply legality is universal.
