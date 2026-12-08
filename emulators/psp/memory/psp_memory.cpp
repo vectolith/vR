@@ -1,5 +1,7 @@
 #include "psp_memory.h"
 
+#include <algorithm>
+
 namespace vr::psp {
 
 PspMemory::PspMemory()
@@ -108,6 +110,24 @@ bool PspMemory::write_u32(std::uint32_t address, std::uint32_t value) {
     for (std::uint32_t i = 0; i < 4u; ++i) {
         (*region)[mapping.offset + i] = static_cast<std::uint8_t>((value >> (i * 8u)) & 0xFFu);
     }
+    return true;
+}
+
+bool PspMemory::write_bytes(std::uint32_t address, const std::uint8_t* data, std::size_t width) {
+    if (data == nullptr || width == 0) return false;
+    const auto mapping = map(address, width);
+    auto* region = region_data(mapping.region);
+    if (region == nullptr) return false;
+    std::copy_n(data, width, region->begin() + static_cast<std::ptrdiff_t>(mapping.offset));
+    return true;
+}
+
+bool PspMemory::fill_bytes(std::uint32_t address, std::uint8_t value, std::size_t width) {
+    if (width == 0) return false;
+    const auto mapping = map(address, width);
+    auto* region = region_data(mapping.region);
+    if (region == nullptr) return false;
+    std::fill_n(region->begin() + static_cast<std::ptrdiff_t>(mapping.offset), width, value);
     return true;
 }
 
