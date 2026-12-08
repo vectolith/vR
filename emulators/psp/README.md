@@ -32,7 +32,7 @@ ctest --test-dir build/native --output-on-failure
 - PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
 - Save data, networking, firmware/content management, and game compatibility.
 
-## Correctness requirements
+## Runtime integration\n\nThe shared runtime now exposes a versioned C ABI for core registration, enumeration, and session lifecycle. The PSP interpreter is not registered as a playable core: it lacks the complete memory map, Allegrex/VFPU execution, interrupts, system services, media loading, graphics, and audio required to run titles. A mock core exercises the registry and session state machine in host-native tests.\n\n## Correctness requirements
 
 Extend instruction coverage with reference-derived test vectors and tests for each instruction's operand, result, flags/exceptions, and PC behavior. Add property tests for register zero, arithmetic wrap/overflow, memory alignment, and branch-delay behavior. Do not connect a title-launch UI to this component until the full required machine and system-service paths exist.
 
