@@ -13,7 +13,16 @@ constexpr std::uint32_t kRdShift = 11u;
 constexpr std::uint32_t kShamtShift = 6u;
 
 std::int32_t sign_extend_16(std::uint32_t value) {
-    return static_cast<std::int16_t>(value & 0xFFFFu);
+    return static_cast<std::int32_t>(std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value)));
+}
+
+std::uint32_t arithmetic_shift_right(std::uint32_t value, std::uint32_t amount) {
+    amount &= 0x1Fu;
+    if (amount == 0u) return value;
+    const auto shifted = value >> amount;
+    return (value & 0x80000000u) != 0u
+        ? shifted | (0xFFFFFFFFu << (32u - amount))
+        : shifted;
 }
 
 bool add_overflow(std::int32_t a, std::int32_t b, std::int32_t& result) {
@@ -183,10 +192,10 @@ CpuFault MipsCpu::step() {
         switch (funct) {
         case 0x00: set_reg(rd, rhs << shamt); break; // SLL
         case 0x02: set_reg(rd, rhs >> shamt); break; // SRL
-        case 0x03: set_reg(rd, static_cast<std::uint32_t>(static_cast<std::int32_t>(rhs) >> shamt)); break; // SRA
+        case 0x03: set_reg(rd, arithmetic_shift_right(rhs, shamt)); break; // SRA
         case 0x04: set_reg(rd, rhs << (lhs & 0x1Fu)); break; // SLLV
         case 0x06: set_reg(rd, rhs >> (lhs & 0x1Fu)); break; // SRLV
-        case 0x07: set_reg(rd, static_cast<std::uint32_t>(static_cast<std::int32_t>(rhs) >> (lhs & 0x1Fu))); break; // SRAV
+        case 0x07: set_reg(rd, arithmetic_shift_right(rhs, lhs & 0x1Fu)); break; // SRAV
         case 0x08: branch_to(lhs, executing_delay_slot); break; // JR
         case 0x09: set_reg(rd, current_pc + 8u); branch_to(lhs, executing_delay_slot); break; // JALR
         case 0x0A: if (rhs == 0u) set_reg(rd, lhs); break; // MOVZ
@@ -226,14 +235,14 @@ CpuFault MipsCpu::step() {
             break;
         case 0x20: { // ADD
             std::int32_t result = 0;
-            if (add_overflow(static_cast<std::int32_t>(lhs), static_cast<std::int32_t>(rhs), result)) fault_ = CpuFault::ArithmeticOverflow;
+            if (add_overflow(std::bit_cast<std::int32_t>(lhs), std::bit_cast<std::int32_t>(rhs), result)) fault_ = CpuFault::ArithmeticOverflow;
             else set_reg(rd, static_cast<std::uint32_t>(result));
             break;
         }
         case 0x21: set_reg(rd, lhs + rhs); break; // ADDU
         case 0x22: { // SUB
             std::int32_t result = 0;
-            if (sub_overflow(static_cast<std::int32_t>(lhs), static_cast<std::int32_t>(rhs), result)) fault_ = CpuFault::ArithmeticOverflow;
+            if (sub_overflow(std::bit_cast<std::int32_t>(lhs), std::bit_cast<std::int32_t>(rhs), result)) fault_ = CpuFault::ArithmeticOverflow;
             else set_reg(rd, static_cast<std::uint32_t>(result));
             break;
         }
@@ -242,14 +251,14 @@ CpuFault MipsCpu::step() {
         case 0x25: set_reg(rd, lhs | rhs); break; // OR
         case 0x26: set_reg(rd, lhs ^ rhs); break; // XOR
         case 0x27: set_reg(rd, ~(lhs | rhs)); break; // NOR
-        case 0x2A: set_reg(rd, static_cast<std::int32_t>(lhs) < static_cast<std::int32_t>(rhs) ? 1u : 0u); break; // SLT
+        case 0x2A: set_reg(rd, std::bit_cast<std::int32_t>(lhs) < std::bit_cast<std::int32_t>(rhs) ? 1u : 0u); break; // SLT
         case 0x2B: set_reg(rd, lhs < rhs ? 1u : 0u); break; // SLTU
         default: fault_ = CpuFault::ReservedInstruction; break;
         }
         break;
     case 0x01: { // REGIMM
         const auto target = pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u);
-        const auto signed_lhs = static_cast<std::int32_t>(lhs);
+        const auto signed_lhs = std::bit_cast<std::int32_t>(lhs);
         bool taken = false;
         bool link = false;
         switch (rt) {
@@ -279,10 +288,10 @@ CpuFault MipsCpu::step() {
         branch_to(lhs != rhs ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x06: // BLEZ
-        branch_to(static_cast<std::int32_t>(lhs) <= 0 ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
+        branch_to(std::bit_cast<std::int32_t>(lhs) <= 0 ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x07: // BGTZ
-        branch_to(static_cast<std::int32_t>(lhs) > 0 ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
+        branch_to(std::bit_cast<std::int32_t>(lhs) > 0 ? pc_ + (static_cast<std::uint32_t>(signed_immediate) << 2u) : next_pc_, executing_delay_slot);
         break;
     case 0x08: { // ADDI
         std::int32_t result = 0;
@@ -291,7 +300,7 @@ CpuFault MipsCpu::step() {
         break;
     }
     case 0x09: set_reg(rt, lhs + static_cast<std::uint32_t>(signed_immediate)); break; // ADDIU
-    case 0x0A: set_reg(rt, static_cast<std::int32_t>(lhs) < signed_immediate ? 1u : 0u); break; // SLTI
+    case 0x0A: set_reg(rt, std::bit_cast<std::int32_t>(lhs) < signed_immediate ? 1u : 0u); break; // SLTI
     case 0x0B: set_reg(rt, lhs < static_cast<std::uint32_t>(signed_immediate) ? 1u : 0u); break; // SLTIU
     case 0x0C: set_reg(rt, lhs & immediate); break; // ANDI
     case 0x0D: set_reg(rt, lhs | immediate); break; // ORI
@@ -301,14 +310,14 @@ CpuFault MipsCpu::step() {
     case 0x24: // LBU
         address = lhs + static_cast<std::uint32_t>(signed_immediate);
         if (!read_u8(address, byte)) fault_ = CpuFault::DataOutOfRange;
-        else set_reg(rt, opcode == 0x20 ? static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int8_t>(byte))) : byte);
+        else set_reg(rt, opcode == 0x20 ? static_cast<std::uint32_t>(std::bit_cast<std::int32_t>(static_cast<std::int8_t>(byte))) : byte);
         break;
     case 0x21: // LH
     case 0x25: // LHU
         address = lhs + static_cast<std::uint32_t>(signed_immediate);
         if ((address & 1u) != 0u) fault_ = CpuFault::MisalignedData;
         else if (!read_u16(address, half)) fault_ = CpuFault::DataOutOfRange;
-        else set_reg(rt, opcode == 0x21 ? static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(half))) : half);
+        else set_reg(rt, opcode == 0x21 ? static_cast<std::uint32_t>(std::bit_cast<std::int32_t>(static_cast<std::int16_t>(half))) : half);
         break;
     case 0x23: // LW
         address = lhs + static_cast<std::uint32_t>(signed_immediate);
