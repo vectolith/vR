@@ -31,7 +31,7 @@ class PspIso9660Image {
 public:
     static constexpr std::uint32_t kSectorSize = 2048;
 
-    [[nodiscard]] PspIsoStatus open(std::span<const std::uint8_t> image) noexcept;
+    [[nodiscard]] PspIsoStatus open(std::span<const std::uint8_t> image);
     [[nodiscard]] PspIsoStatus list_directory(
         std::string_view path, std::vector<PspIsoEntry>& entries) const;
     [[nodiscard]] PspIsoStatus read_file(
