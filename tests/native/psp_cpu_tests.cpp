@@ -212,6 +212,33 @@ void test_cpu_executes_from_psp_memory_map() {
            "CPU write visible through uncached RAM alias");
 }
 
+
+void test_signed_comparisons_and_loads() {
+    MipsCpu cpu(256);
+    cpu.set_reg(1, 0xFFFFFFFFu);
+    cpu.set_reg(2, 1u);
+    expect(cpu.write_u8(128u, 0x80u), "seed signed byte");
+    expect(cpu.write_u16(130u, 0x8001u), "seed signed halfword");
+    expect(cpu.load_words(0, {
+        r_type(1, 2, 3, 0, 0x2A),        // slt r3, r1, r2
+        r_type(1, 2, 4, 0, 0x2B),        // sltu r4, r1, r2
+        i_type(0x20, 0, 5, 128),         // lb r5, 128(zero)
+        i_type(0x24, 0, 6, 128),         // lbu r6, 128(zero)
+        i_type(0x21, 0, 7, 130),         // lh r7, 130(zero)
+        i_type(0x25, 0, 8, 130)          // lhu r8, 130(zero)
+    }), "load signed operation program");
+
+    for (int i = 0; i < 6; ++i)
+        expect(cpu.step() == CpuFault::None, "signed operation executes");
+
+    expect(cpu.reg(3) == 1u, "SLT compares signed 32-bit operands");
+    expect(cpu.reg(4) == 0u, "SLTU compares unsigned 32-bit operands");
+    expect(cpu.reg(5) == 0xFFFFFF80u, "LB sign extends byte");
+    expect(cpu.reg(6) == 0x80u, "LBU zero extends byte");
+    expect(cpu.reg(7) == 0xFFFF8001u, "LH sign extends halfword");
+    expect(cpu.reg(8) == 0x8001u, "LHU zero extends halfword");
+}
+
 void test_signed_overflow() {
     MipsCpu cpu(256);
     cpu.set_reg(1, 0x7FFFFFFFu);
@@ -226,6 +253,7 @@ int main() {
     test_load_store();
     test_alignment_fault();
     test_signed_overflow();
+    test_signed_comparisons_and_loads();
     test_multiply_divide_and_hi_lo();
     test_unsigned_multiply();
     test_regimm_branches_and_link();
