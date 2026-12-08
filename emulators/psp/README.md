@@ -4,7 +4,7 @@
 
 The PSP CPU work is an early Allegrex/MIPS interpreter foundation. It is not a complete PSP emulator and cannot boot or run PSP games.
 
-The interpreter is currently linked into the Android native runtime build and can execute against the PSP memory map. Its host-native tests are built from the repository root:
+The interpreter is currently linked into the Android native runtime build and can execute against the PSP memory map. A bounded ELF32 little-endian MIPS loader validates PT_LOAD segments, maps them into guest memory, zeroes BSS, and verifies that the entry point lies in an executable segment. Its host-native tests are built from the repository root:
 
 ```bash
 cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
@@ -26,7 +26,7 @@ ctest --test-dir build/native --output-on-failure
 ## Not implemented
 
 - Full Allegrex instruction coverage and PSP-specific extensions.
-- VFPU and coprocessor execution.
+- PRX relocations, imports/exports, module startup, VFPU and coprocessor execution.
 - HI/LO multiply/divide instructions and complete exception behavior.
 - MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
 - PSP system software/HLE services, module loading, media formats, graphics engine, audio, and controller devices.
