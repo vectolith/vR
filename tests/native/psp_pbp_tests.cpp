@@ -34,7 +34,7 @@ int main() {
     expect(parser.parse(image, info) == PspPbpStatus::Ok, "parse valid PBP");
     expect(info.version == 0x00010000u, "read PBP version");
     expect(info.section(image, PspPbpSection::ParamSfo).size() == 4, "extract PARAM.SFO range");
-    expect(info.section(image, PspPbpSection::DataPsp).empty(), "empty DATA.PSP section is valid");
+    expect(info.section(image, PspPbpSection::DataPsp).size() == 4, "extract DATA.PSP section");
     expect(info.section(image, PspPbpSection::DataPsar).empty(), "empty DATA.PSAR section is valid");
 
     auto bad_magic = image;
