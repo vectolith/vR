@@ -26,7 +26,7 @@ Android is first. Windows, Linux, macOS, and iOS are later platform tracks subje
 
 ## Build
 
-Requirements: JDK 17, Android SDK platform 36, Android NDK 27.2.12479018, CMake 3.22.1, Gradle 8.13.
+Requirements: JDK 17, Android SDK platform 36, Android NDK 27.2.12479018, CMake 3.22.1, Gradle 8.14.
 
 ```bash
 gradle --no-daemon :app:assembleDebug
