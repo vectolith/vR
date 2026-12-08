@@ -1,0 +1,10 @@
+add_library(vr_psp_cpu STATIC
+    mips_cpu.cpp
+)
+
+target_include_directories(vr_psp_cpu PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_compile_features(vr_psp_cpu PUBLIC cxx_std_20)
+target_compile_options(vr_psp_cpu PRIVATE -Wall -Wextra -Wpedantic)
