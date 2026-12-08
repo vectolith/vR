@@ -24,5 +24,10 @@ jobs:
           gradle-version: "8.14"
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build and test native PSP CPU
+        run: |
+          cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native --parallel 2
+          ctest --test-dir build/native --output-on-failure
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
