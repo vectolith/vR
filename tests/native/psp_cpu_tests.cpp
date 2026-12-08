@@ -1,0 +1,107 @@
+#include "mips_cpu.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+using vr::psp::CpuFault;
+using vr::psp::MipsCpu;
+
+namespace {
+int failures = 0;
+
+void expect(bool condition, const char* message) {
+    if (!condition) {
+        std::cerr << "FAIL: " << message << '\n';
+        ++failures;
+    }
+}
+
+constexpr std::uint32_t i_type(std::uint32_t op, std::uint32_t rs, std::uint32_t rt, std::uint16_t imm) {
+    return (op << 26u) | (rs << 21u) | (rt << 16u) | imm;
+}
+
+constexpr std::uint32_t r_type(std::uint32_t rs, std::uint32_t rt, std::uint32_t rd, std::uint32_t shamt, std::uint32_t funct) {
+    return (rs << 21u) | (rt << 16u) | (rd << 11u) | (shamt << 6u) | funct;
+}
+
+void test_arithmetic_and_zero_register() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x09, 0, 1, 12),          // addiu r1, zero, 12
+        i_type(0x09, 1, 2, 30),          // addiu r2, r1, 30
+        r_type(1, 2, 3, 0, 0x21),        // addu r3, r1, r2
+        i_type(0x09, 0, 0, 99)           // attempt to write zero
+    }), "load arithmetic program");
+
+    for (int i = 0; i < 4; ++i) expect(cpu.step() == CpuFault::None, "arithmetic instruction executes");
+    expect(cpu.reg(1) == 12, "ADDIU writes first register");
+    expect(cpu.reg(2) == 42, "ADDIU sign-extended immediate");
+    expect(cpu.reg(3) == 54, "ADDU result");
+    expect(cpu.reg(0) == 0, "zero register remains immutable");
+}
+
+void test_branch_delay_slot() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x09, 0, 1, 1),           // addiu r1, zero, 1
+        i_type(0x04, 1, 1, 1),           // beq r1, r1, +1
+        i_type(0x09, 0, 2, 7),           // delay slot: addiu r2, zero, 7
+        i_type(0x09, 0, 3, 9)            // target: addiu r3, zero, 9
+    }), "load branch program");
+
+    expect(cpu.step() == CpuFault::None, "set branch condition");
+    expect(cpu.step() == CpuFault::None, "execute branch");
+    expect(cpu.pc() == 8, "branch delay slot is next instruction");
+    expect(cpu.step() == CpuFault::None, "execute delay slot");
+    expect(cpu.reg(2) == 7, "delay slot instruction commits");
+    expect(cpu.pc() == 12, "branch target follows delay slot");
+    expect(cpu.step() == CpuFault::None, "execute branch target");
+    expect(cpu.reg(3) == 9, "branch target instruction commits");
+}
+
+void test_load_store() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x09, 0, 1, 64),          // base address
+        i_type(0x09, 0, 2, 1234),        // value
+        i_type(0x2B, 1, 2, 0),           // sw r2, 0(r1)
+        i_type(0x23, 1, 3, 0)            // lw r3, 0(r1)
+    }), "load memory program");
+
+    for (int i = 0; i < 4; ++i) expect(cpu.step() == CpuFault::None, "memory instruction executes");
+    expect(cpu.reg(3) == 1234, "SW/LW round trip");
+}
+
+void test_alignment_fault() {
+    MipsCpu cpu(256);
+    expect(cpu.load_words(0, {
+        i_type(0x09, 0, 1, 3),           // address 3
+        i_type(0x23, 1, 2, 0)             // lw from unaligned address
+    }), "load alignment program");
+    expect(cpu.step() == CpuFault::None, "set unaligned address");
+    expect(cpu.step() == CpuFault::MisalignedData, "misaligned word load faults");
+}
+
+void test_signed_overflow() {
+    MipsCpu cpu(256);
+    cpu.set_reg(1, 0x7FFFFFFFu);
+    expect(cpu.load_words(0, {i_type(0x08, 1, 2, 1)}), "load overflow program");
+    expect(cpu.step() == CpuFault::ArithmeticOverflow, "ADDI reports signed overflow");
+}
+} // namespace
+
+int main() {
+    test_arithmetic_and_zero_register();
+    test_branch_delay_slot();
+    test_load_store();
+    test_alignment_fault();
+    test_signed_overflow();
+
+    if (failures != 0) {
+        std::cerr << failures << " test(s) failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "All PSP MIPS CPU tests passed\n";
+    return EXIT_SUCCESS;
+}
