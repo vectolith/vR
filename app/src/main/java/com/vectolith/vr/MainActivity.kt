@@ -23,11 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,10 +41,16 @@ import com.vectolith.vr.library.GameLibrary
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val displayPreferences = getSharedPreferences(DISPLAY_PREFERENCES, MODE_PRIVATE)
+        val initialRefreshRate = displayPreferences.getInt(KEY_REFRESH_RATE, DEFAULT_REFRESH_RATE)
+            .takeIf { it in SUPPORTED_REFRESH_RATES }
+            ?: DEFAULT_REFRESH_RATE
+        applyPreferredRefreshRate(initialRefreshRate)
         val library = GameLibrary(this)
 
         setContent {
             val games = remember { mutableStateListOf<GameEntry>().apply { addAll(library.entries()) } }
+            val selectedRefreshRate = remember { mutableStateOf(initialRefreshRate) }
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
                     runCatching {
@@ -131,6 +139,29 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "REFRESH RATE",
+                                color = Color(0xFFB9A8F4),
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                fontSize = 11.sp,
+                                letterSpacing = 1.sp
+                            )
+                            SUPPORTED_REFRESH_RATES.forEach { refreshRate ->
+                                FilterChip(
+                                    selected = selectedRefreshRate.value == refreshRate,
+                                    onClick = {
+                                        selectedRefreshRate.value = refreshRate
+                                        displayPreferences.edit()
+                                            .putInt(KEY_REFRESH_RATE, refreshRate)
+                                            .apply()
+                                        applyPreferredRefreshRate(refreshRate)
+                                    },
+                                    label = { Text("${refreshRate}Hz") }
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(24.dp))
                         Text("IMPORTED CONTENT · NOT YET LAUNCHABLE", color = Color(0xFFB9A8F4), fontSize = 12.sp, letterSpacing = 2.sp)
                         Spacer(Modifier.height(8.dp))
@@ -160,6 +191,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyPreferredRefreshRate(refreshRate: Int) {
+        window.attributes = window.attributes.apply {
+            preferredRefreshRate = refreshRate.toFloat()
+        }
+    }
+
     private fun queryDisplayName(uri: Uri): String {
         var cursor: Cursor? = null
         return try {
@@ -174,5 +211,12 @@ class MainActivity : ComponentActivity() {
         } finally {
             cursor?.close()
         }
+    }
+
+    private companion object {
+        const val DISPLAY_PREFERENCES = "vr_display"
+        const val KEY_REFRESH_RATE = "preferred_refresh_rate"
+        const val DEFAULT_REFRESH_RATE = 120
+        val SUPPORTED_REFRESH_RATES = listOf(60, 120)
     }
 }

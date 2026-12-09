@@ -29,7 +29,7 @@ vR is a unified gaming-console application that organizes a user's legally obtai
 
 **Android** is the first application target, using a native Kotlin/Jetpack Compose shell and native runtime integration where required. Device support is determined by measured CPU, GPU, memory, OS, driver, thermal, storage, and execution-policy capabilities.
 
-**Windows, Linux, macOS, and iOS** are planned tracks, each requiring platform-specific UI/system integration and validation. iOS requires a separate feasibility review for JIT/executable-memory restrictions, file access, packaging, and store rules.
+**Windows, Linux, and macOS** are planned tracks requiring platform-specific UI/system integration and validation. An initial **iOS SwiftUI shell** is available for library import and settings; emulator-core integration remains subject to feasibility review for JIT/executable-memory restrictions, file access, packaging, and store rules.
 
 ## Console targets
 

@@ -1,0 +1,211 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A1B2C3D4E5F60718293A0001 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B2C3D4E5F60718293A0001 /* App.swift */; };
+		A1B2C3D4E5F60718293A0002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B2C3D4E5F60718293A0002 /* ContentView.swift */; };
+		A1B2C3D4E5F60718293A0003 /* GameLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B2C3D4E5F60718293A0003 /* GameLibrary.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		B1B2C3D4E5F60718293A0001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		B1B2C3D4E5F60718293A0002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B1B2C3D4E5F60718293A0003 /* GameLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLibrary.swift; sourceTree = "<group>"; };
+		B1B2C3D4E5F60718293A0004 /* vR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = vR.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D1B2C3D4E5F60718293A0001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C1B2C3D4E5F60718293A0001 = {
+			isa = PBXGroup;
+			children = (
+				C1B2C3D4E5F60718293A0002 /* vRApp */,
+				C1B2C3D4E5F60718293A0003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C1B2C3D4E5F60718293A0002 /* vRApp */ = {
+			isa = PBXGroup;
+			children = (
+				B1B2C3D4E5F60718293A0001 /* App.swift */,
+				B1B2C3D4E5F60718293A0002 /* ContentView.swift */,
+				B1B2C3D4E5F60718293A0003 /* GameLibrary.swift */,
+			);
+			path = vRApp;
+			sourceTree = "<group>";
+		};
+		C1B2C3D4E5F60718293A0003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B1B2C3D4E5F60718293A0004 /* vR.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E1B2C3D4E5F60718293A0001 /* vR */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = H1B2C3D4E5F60718293A0002 /* Build configuration list for PBXNativeTarget "vR" */;
+			buildPhases = (
+				D1B2C3D4E5F60718293A0002 /* Sources */,
+				D1B2C3D4E5F60718293A0001 /* Frameworks */,
+				D1B2C3D4E5F60718293A0003 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = vR;
+			productName = vR;
+			productReference = B1B2C3D4E5F60718293A0004 /* vR.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F1B2C3D4E5F60718293A0001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					E1B2C3D4E5F60718293A0001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = H1B2C3D4E5F60718293A0001 /* Build configuration list for PBXProject "vR" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = C1B2C3D4E5F60718293A0001;
+			productRefGroup = C1B2C3D4E5F60718293A0003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (E1B2C3D4E5F60718293A0001 /* vR */,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D1B2C3D4E5F60718293A0003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D1B2C3D4E5F60718293A0002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B2C3D4E5F60718293A0001 /* App.swift in Sources */,
+				A1B2C3D4E5F60718293A0002 /* ContentView.swift in Sources */,
+				A1B2C3D4E5F60718293A0003 /* GameLibrary.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		G1B2C3D4E5F60718293A0001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		G1B2C3D4E5F60718293A0002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		G1B2C3D4E5F60718293A0003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = vR;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vectolith.vr.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		G1B2C3D4E5F60718293A0004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = vR;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vectolith.vr.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		H1B2C3D4E5F60718293A0001 /* Build configuration list for PBXProject "vR" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				G1B2C3D4E5F60718293A0001 /* Debug */,
+				G1B2C3D4E5F60718293A0002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		H1B2C3D4E5F60718293A0002 /* Build configuration list for PBXNativeTarget "vR" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				G1B2C3D4E5F60718293A0003 /* Debug */,
+				G1B2C3D4E5F60718293A0004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = F1B2C3D4E5F60718293A0001 /* Project object */;
+}

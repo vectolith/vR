@@ -1,6 +1,7 @@
 add_library(vr_psp_container STATIC
     psp_pbp.cpp
     psp_iso9660.cpp
+    psp_iso_elf_loader.cpp
     psp_sfo.cpp
     psp_pbp_elf_loader.cpp
 )

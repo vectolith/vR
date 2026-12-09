@@ -31,6 +31,7 @@ The core host may be in-process or isolated in another process where platform su
 ## 2. Proposed technology baseline
 
 - Android UI: Kotlin and Jetpack Compose.
+- iOS UI: SwiftUI with platform-native document access and display preferences.
 - Native emulation/runtime: C++20 baseline; adopt C++23 only when toolchains allow.
 - Rust for supporting services only where a clear safety/boundary benefit exists.
 - CMake/Ninja for native builds; Gradle for Android packaging.

@@ -62,10 +62,11 @@ Stages are evidence-gated. A screen, stub, or successful compile does not satisf
 - Controller, display, audio, filesystem, packaging.
 **Exit:** independent platform test/release criteria pass.
 
-## M9 — iOS feasibility
+## M9 — iOS shell and feasibility
+- Build the native SwiftUI library and settings shell.
 - Review JIT/executable-memory restrictions, file access, packaging, and store policy.
 - Prototype cores that can operate within platform rules.
-**Exit:** approved platform strategy and working prototype; otherwise document limits.
+**Exit:** validated iOS shell, approved core strategy and working prototype; otherwise document limits.
 
 ## Cross-stage release gates
 - License/provenance and SBOM.
