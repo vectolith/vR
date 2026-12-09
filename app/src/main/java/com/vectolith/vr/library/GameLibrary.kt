@@ -54,7 +54,7 @@ class GameLibrary(context: Context) {
 
     private fun detectPlatform(displayName: String): String {
         return when (displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-            "iso", "cso", "pbp" -> "PSP candidate · format only"
+            "iso", "cso", "pbp", "elf" -> "PSP candidate · format only"
             else -> "Unknown · not validated"
         }
     }

@@ -269,7 +269,7 @@ CpuFault MipsCpu::step() {
         default: fault_ = CpuFault::ReservedInstruction; break;
         }
         if (fault_ == CpuFault::None) {
-            if (taken && link) set_reg(31u, current_pc + 8u);
+            if (link) set_reg(31u, current_pc + 8u);
             branch_to(taken ? target : next_pc_, executing_delay_slot);
         }
         break;

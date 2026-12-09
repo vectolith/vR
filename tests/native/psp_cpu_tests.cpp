@@ -177,6 +177,19 @@ void test_regimm_branches_and_link() {
     expect(link_cpu.reg(31) == 8, "BGEZAL writes return address");
     expect(link_cpu.step() == CpuFault::None, "execute BGEZAL delay slot");
     expect(link_cpu.step() == CpuFault::None && link_cpu.reg(3) == 4, "BGEZAL target");
+
+    MipsCpu untaken_link_cpu(256);
+    untaken_link_cpu.set_reg(1, 1);
+    expect(untaken_link_cpu.load_words(0, {
+        i_type(0x01, 1, 0x10, 1),         // bltzal r1, +1 (not taken)
+        i_type(0x09, 0, 2, 3),
+        i_type(0x09, 0, 3, 4)
+    }), "load untaken BLTZAL program");
+    expect(untaken_link_cpu.step() == CpuFault::None, "execute untaken BLTZAL");
+    expect(untaken_link_cpu.reg(31) == 8, "branch-and-link writes RA when not taken");
+    expect(untaken_link_cpu.step() == CpuFault::None, "execute untaken BLTZAL delay slot");
+    expect(untaken_link_cpu.step() == CpuFault::None && untaken_link_cpu.reg(3) == 4,
+           "untaken branch-and-link falls through");
 }
 
 void test_variable_shifts() {

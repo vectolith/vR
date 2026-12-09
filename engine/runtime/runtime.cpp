@@ -81,7 +81,13 @@ extern "C" vr_status vr_core_register(const vr_core_descriptor* descriptor,
 
     std::lock_guard lock(registry_mutex);
     if (find_core_locked(descriptor->core_id) != nullptr) return VR_STATUS_ALREADY_EXISTS;
-    registry.push_back(RegisteredCore{*descriptor, *callbacks});
+    try {
+        registry.push_back(RegisteredCore{*descriptor, *callbacks});
+    } catch (const std::bad_alloc&) {
+        return VR_STATUS_INTERNAL_ERROR;
+    } catch (...) {
+        return VR_STATUS_INTERNAL_ERROR;
+    }
     return VR_STATUS_OK;
 }
 
