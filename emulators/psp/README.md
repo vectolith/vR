@@ -32,7 +32,13 @@ ctest --test-dir build/native --output-on-failure
 - Colour plus position vertex records mis-align in the GE vertex layout: with a
   8888 colour the stride and offsets land wrong and nothing rasterises. Position,
   texture and normal layouts are correct. Found by the boot harness; not yet fixed.
-- VFPU instruction decode. The register file, vector and matrix arithmetic, conversions and COP2 transfers are implemented; mapping the opcode space onto them is not.
+- VFPU instruction decode.
+- PRX decryption. Retail modules are Kirk-encrypted. vR has no keys and will
+  not guess them, so encrypted PRX/PBP payloads cannot be loaded; an
+  unencrypted PRX or ELF loads through .lib.stub scanning and NID binding.
+- A built-in NID table. Binding needs the NID to service map, which vR takes
+  as a parameter (PspImportBinding) so no Sony hashes are fabricated in-tree.
+  Unbound NIDs still install a stub that lands on an unimplemented service. The register file, vector and matrix arithmetic, conversions and COP2 transfers are implemented; mapping the opcode space onto them is not.
 - The media engine (MPEG-4/H.264 decode), audio output, a streaming UMD mount, save data, and networking.
 - Game compatibility: no title has been run end to end.
 
