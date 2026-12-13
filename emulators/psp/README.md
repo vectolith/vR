@@ -29,6 +29,9 @@ ctest --test-dir build/native --output-on-failure
 - Full Allegrex instruction coverage and PSP-specific extensions.
 - PRX decryption and compression. Retail executables are encrypted with keys that are not published, so commercial content cannot be loaded at all; the loader accepts unencrypted ELF only. This is the reason no retail title runs.
 - PRX relocations, import/export resolution, and module startup.
+- Colour plus position vertex records mis-align in the GE vertex layout: with a
+  8888 colour the stride and offsets land wrong and nothing rasterises. Position,
+  texture and normal layouts are correct. Found by the boot harness; not yet fixed.
 - VFPU instruction decode. The register file, vector and matrix arithmetic, conversions and COP2 transfers are implemented; mapping the opcode space onto them is not.
 - The media engine (MPEG-4/H.264 decode), audio output, a streaming UMD mount, save data, and networking.
 - Game compatibility: no title has been run end to end.
