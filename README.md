@@ -17,13 +17,30 @@ vR is a unified emulation console application. The Android application foundatio
 - PSP MIPS/Allegrex integer interpreter subset linked into the Android native runtime build.
 - Host-native CPU tests for arithmetic, signed operations, memory, branch delay slots, alignment, and overflow.
 - Validated PBP and PARAM.SFO parsers, raw-ELF homebrew loading, and a read-only ISO9660 image reader with nested file access.
+- CSO/CISO compressed disc images, decompressed on demand through the same block-source interface as ISO and PBP.
+- Allegrex privileged core: COP0 Status/Cause/EPC/BadVAddr/Count, exception delivery to the general vector, ERET, and a 64 KiB vector page the kernel can install a handler into.
+- Interrupt controller and SYS_TIMER with the four alarm timers, raising and clearing interrupt lines at instruction boundaries.
+- HLE kernel services: thread create/start/delete/exit/delay/sleep with priority scheduling, system time, display frame-buffer get/set, controller polling, and file I/O entry points that report unsupported operations instead of returning invented data.
+- VFPU register file and arithmetic core: vector add/sub/mul/div/min/max, neg/abs/sqrt/rcp/rsq, dot and homogeneous dot, 4x4 matrix multiply, identity/zero, float and integer conversions, constants, and MTV/MFV-style word transfers through COP2.
 - Raw ELF32 MIPS homebrew executables can be loaded from an ISO9660 path into PSP memory; this does not add a production core or encrypted PRX support.
 - Random-access block-source storage layer with memory- and file-backed adapters; the ISO9660 reader streams sectors on demand instead of requiring a fully resident image.
 - GitHub Actions workflow for native tests and Android debug APK assembly.
 
 ## Current limitations
 
-The PSP implementation remains an early subsystem and is not registered as a playable core. It now has a partial Allegrex integer interpreter, a mapped 32 MiB RAM / 2 MiB VRAM / 16 KiB scratchpad bus with KSEG aliases, and a validated ELF32 little-endian MIPS PT_LOAD loader with BSS initialization. Raw ELF executables can be loaded from ISO9660 paths or PBP DATA.PSP sections, but typical encrypted/compressed PRX payloads are not supported. Native tests execute a synthetic ELF entry point through the CPU. It still cannot boot or run PSP games. VFPU, complete Allegrex coverage, PRX decryption/relocations/imports/exports, PSP module startup and HLE services, MMIO, cache behavior, interrupts, timers, DMA, graphics, audio, UMD mounting, CSO decompression, ISO-backed PRX loading, and game compatibility remain unimplemented. The core registry is available, but no production emulator core is registered. Imported files cannot be launched.
+The PSP implementation is still not a playable emulator and is not registered as a production core, but the pieces it was missing are now largely present as tested subsystems.
+
+Working and covered by host-native tests: the Allegrex integer interpreter, the memory bus (32 MiB RAM, 2 MiB VRAM, 16 KiB scratchpad, KSEG aliases, and the exception vector page), ELF32 loading with BSS initialization, ISO9660/PBP/PARAM.SFO parsing, CSO decompression, the full graphics engine, COP0 exceptions and ERET, interrupts with the timers and IntC, the HLE kernel service table with a thread scheduler, and the VFPU register file and arithmetic core.
+
+Still missing, and what keeps titles from running:
+
+- VFPU instruction decode. The register file and arithmetic exist and COP2 word transfers work, but the VFPU opcode space is not decoded into them yet; that needs the full Allegrex encoding tables rather than approximations.
+- PRX decryption, relocation, and import/export resolution. Encrypted or compressed module payloads need the hardware keys, which are not available here, so commercial executables cannot be loaded.
+- Media engine (MPEG/H.264 decode), audio output, UMD mounting, and DMA.
+- Complete Allegrex coverage beyond the integer subset that is tested.
+- Cache behaviour and the full MMIO map beyond the timer block.
+
+So: no game boots yet. Everything above is real, tested code rather than a stub, and the remaining work is the parts that need hardware keys and the large encoding/format tables.
 
 ## Console targets
 

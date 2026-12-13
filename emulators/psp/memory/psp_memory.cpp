@@ -5,9 +5,17 @@
 namespace vr::psp {
 
 PspMemory::PspMemory()
-    : ram_(kRamSize, 0), vram_(kVramSize, 0), scratchpad_(kScratchpadSize, 0) {}
+    : ram_(kRamSize, 0), vram_(kVramSize, 0), scratchpad_(kScratchpadSize, 0), vectors_(kVectorsSize, 0) {}
 
 PspMemory::Mapping PspMemory::map(std::uint32_t address, std::size_t width) const {
+    // The vector page is checked before the kseg aliasing below, because its
+    // physical alias (0x00000000) is not RAM.
+    if (address >= kVectorsBase && address < kVectorsBase + kVectorsSize) {
+        const auto offset = static_cast<std::size_t>(address - kVectorsBase);
+        if (width <= vectors_.size() - offset) return {Region::Vectors, offset};
+        return {};
+    }
+
     std::uint32_t physical = address;
     if ((address >= 0x80000000u && address <= 0x9FFFFFFFu) ||
         (address >= 0xA0000000u && address <= 0xBFFFFFFFu)) {
@@ -37,6 +45,7 @@ const std::vector<std::uint8_t>* PspMemory::region_data(Region region) const {
     case Region::Ram: return &ram_;
     case Region::Vram: return &vram_;
     case Region::Scratchpad: return &scratchpad_;
+    case Region::Vectors: return &vectors_;
     default: return nullptr;
     }
 }
@@ -46,6 +55,7 @@ std::vector<std::uint8_t>* PspMemory::region_data(Region region) {
     case Region::Ram: return &ram_;
     case Region::Vram: return &vram_;
     case Region::Scratchpad: return &scratchpad_;
+    case Region::Vectors: return &vectors_;
     default: return nullptr;
     }
 }

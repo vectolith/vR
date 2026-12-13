@@ -1,7 +1,10 @@
 #include "mips_cpu.h"
 
+#include <array>
 #include <bit>
 #include <limits>
+
+#include "psp_kernel.h"
 
 namespace vr::psp {
 namespace {
@@ -63,6 +66,8 @@ void MipsCpu::reset(std::uint32_t entry_point) {
     fault_ = CpuFault::None;
     in_delay_slot_ = false;
     branch_scheduled_ = false;
+    cop0_.reset();
+    vfpu_.reset();
 }
 
 bool MipsCpu::load_words(std::uint32_t address, const std::vector<std::uint32_t>& words) {
@@ -105,7 +110,10 @@ bool MipsCpu::read_u16(std::uint32_t address, std::uint16_t& value) const {
 }
 
 bool MipsCpu::read_u32(std::uint32_t address, std::uint32_t& value) const {
-    if (bus_ != nullptr) return bus_->read_u32(address, value);
+    if (bus_ != nullptr) {
+        if (bus_->read_u32(address, value)) return true;
+        return kernel_ != nullptr && kernel_->read_mmio(address, value);
+    }
     if ((address & 3u) != 0u || !valid_range(address, 4)) return false;
     value = static_cast<std::uint32_t>(memory_[address]) |
             (static_cast<std::uint32_t>(memory_[address + 1u]) << 8u) |
@@ -130,7 +138,10 @@ bool MipsCpu::write_u16(std::uint32_t address, std::uint16_t value) {
 }
 
 bool MipsCpu::write_u32(std::uint32_t address, std::uint32_t value) {
-    if (bus_ != nullptr) return bus_->write_u32(address, value);
+    if (bus_ != nullptr) {
+        if (bus_->write_u32(address, value)) return true;
+        return kernel_ != nullptr && kernel_->write_mmio(address, value);
+    }
     if ((address & 3u) != 0u || !valid_range(address, 4)) return false;
     for (std::uint32_t i = 0; i < 4u; ++i) {
         memory_[address + i] = static_cast<std::uint8_t>((value >> (i * 8u)) & 0xFFu);
@@ -153,6 +164,17 @@ void MipsCpu::branch_to(std::uint32_t target, bool executing_delay_slot) {
 
 CpuFault MipsCpu::step() {
     if (fault_ != CpuFault::None) return fault_;
+
+    // Interrupts are sampled at the instruction boundary, before the next fetch.
+    if (kernel_ != nullptr && cop0_.interrupts_enabled()) {
+        const std::uint32_t vector = cop0_.raise(ExceptionCode::Interrupt, pc_, in_delay_slot_);
+        cop0_.set_pending_mask(0);
+        pc_ = vector;
+        next_pc_ = vector + 4u;
+        in_delay_slot_ = false;
+        branch_scheduled_ = false;
+        return CpuFault::None;
+    }
 
     const std::uint32_t current_pc = pc_;
     if ((current_pc & 3u) != 0u) {
@@ -253,6 +275,21 @@ CpuFault MipsCpu::step() {
         case 0x27: set_reg(rd, ~(lhs | rhs)); break; // NOR
         case 0x2A: set_reg(rd, std::bit_cast<std::int32_t>(lhs) < std::bit_cast<std::int32_t>(rhs) ? 1u : 0u); break; // SLT
         case 0x2B: set_reg(rd, lhs < rhs ? 1u : 0u); break; // SLTU
+        case 0x0C: { // SYSCALL: dispatched into the HLE service table
+            if (kernel_ == nullptr) { fault_ = CpuFault::NoKernelAttached; break; }
+            const std::array<std::uint32_t, 4> arguments{reg(4u), reg(5u), reg(6u), reg(7u)};
+            const HleResult result = kernel_->syscall(reg(2u), arguments);
+            set_reg(2u, static_cast<std::uint32_t>(result.value));
+            break;
+        }
+        case 0x0D: { // BREAK: raises the breakpoint exception
+            const std::uint32_t vector = cop0_.raise(ExceptionCode::Breakpoint, current_pc, executing_delay_slot);
+            pc_ = vector;
+            next_pc_ = vector + 4u;
+            in_delay_slot_ = false;
+            branch_scheduled_ = false;
+            break;
+        }
         default: fault_ = CpuFault::ReservedInstruction; break;
         }
         break;
@@ -339,6 +376,29 @@ CpuFault MipsCpu::step() {
         if ((address & 3u) != 0u) fault_ = CpuFault::MisalignedData;
         else if (!write_u32(address, rhs)) fault_ = CpuFault::DataOutOfRange;
         break;
+    case 0x10: { // COP0: MFC0, MTC0, ERET
+        if (rs == 0x00u) set_reg(rt, cop0_.read(rd));
+        else if (rs == 0x04u) cop0_.write(rd, rhs);
+        else if (rs == 0x10u && funct == 0x18u) { // ERET
+            pc_ = cop0_.return_from_exception();
+            next_pc_ = pc_ + 4u;
+            in_delay_slot_ = false;
+            branch_scheduled_ = false;
+        } else {
+            fault_ = CpuFault::ReservedInstruction;
+        }
+        break;
+    }
+    case 0x12: { // COP2: VFPU register transfers
+        switch (rs) {
+        case 0x00: set_reg(rt, vfpu_.bits(static_cast<int>(rd))); break;    // MFC2
+        case 0x04: vfpu_.set_bits(static_cast<int>(rd), rhs); break;        // MTC2
+        case 0x02: set_reg(rt, vfpu_.control(static_cast<int>(rd))); break; // CFC2
+        case 0x06: vfpu_.set_control(static_cast<int>(rd), rhs); break;     // CTC2
+        default: fault_ = CpuFault::UnsupportedCoprocessor; break;
+        }
+        break;
+    }
     default:
         fault_ = CpuFault::ReservedInstruction;
         break;
@@ -353,6 +413,7 @@ CpuFault MipsCpu::step() {
     }
 
     in_delay_slot_ = branch_scheduled_;
+    cop0_.advance_count(1u);
     return CpuFault::None;
 }
 

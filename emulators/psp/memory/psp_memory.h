@@ -15,6 +15,12 @@ public:
     static constexpr std::uint32_t kScratchpadBase = 0x00010000u;
     static constexpr std::size_t kScratchpadSize = 16u * 1024u;
 
+    // The exception vector page. The Allegrex jumps to 0x80000080, which is not
+    // backed by main RAM, so the kernel needs a writable page there to install its
+    // handler. 64 KiB matches the size the hardware reserves for it.
+    static constexpr std::uint32_t kVectorsBase = 0x80000000u;
+    static constexpr std::size_t kVectorsSize = 64u * 1024u;
+
     PspMemory();
 
     [[nodiscard]] bool contains(std::uint32_t address, std::size_t width = 1) const;
@@ -28,7 +34,7 @@ public:
     [[nodiscard]] bool fill_bytes(std::uint32_t address, std::uint8_t value, std::size_t width);
 
 private:
-    enum class Region : std::uint8_t { Invalid, Ram, Vram, Scratchpad };
+    enum class Region : std::uint8_t { Invalid, Ram, Vram, Scratchpad, Vectors };
     struct Mapping {
         Region region{Region::Invalid};
         std::size_t offset{0};
@@ -41,6 +47,7 @@ private:
     std::vector<std::uint8_t> ram_;
     std::vector<std::uint8_t> vram_;
     std::vector<std::uint8_t> scratchpad_;
+    std::vector<std::uint8_t> vectors_;
 };
 
 } // namespace vr::psp

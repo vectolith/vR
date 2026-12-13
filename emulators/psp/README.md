@@ -102,9 +102,71 @@ Implemented:
         - GE texture transfers: TransferSrc/SrcW/Dst/DstW/SrcPos/DstPos/Size/Start copy
           blocks inside VRAM at 32, 24, 16, and 8-bit widths.
 
+## Privileged core, interrupts, and timers
+
+    - COP0: Status (IE, EXL, IM), Cause (ExcCode and BD), EPC, BadVAddr, Count and
+      Compare are modelled and reachable through MFC0/MTC0. Interrupts, address
+      errors, syscall, breakpoint, reserved instruction and overflow all deliver to
+      the general exception vector 0x80000080 with EPC and Cause set. ERET restores
+      EPC and clears EXL.
+    - Interrupts are sampled at the instruction boundary. Status.IM gates the low
+      eight lines; the IntC enable mask gates the rest, which is what a handler
+      registration does. A taken interrupt clears the pending mask and jumps to the
+      vector.
+    - SYS_TIMER runs at 1 MHz and wraps at 2^32, with the 64-bit wide view available
+      to HLE. The four alarm timers compare against the clock, raise their own
+      interrupt line, and reschedule from the deadline so long advances do not drift.
+      The timer block answers MMIO reads and writes at 0xBC600000 and 0xBC800000;
+      the CPU routes bus misses there before reporting an unhandled access.
+    - The exception vector page at 0x80000000 is mapped to a dedicated 64 KiB region.
+      Its physical alias is not main RAM, so without this page a kernel could not
+      install a handler at all.
+
+## Kernel and HLE services
+
+The HLE layer owns the thread table, the emulated clock, display state, and the
+service table. Threads carry a full context (GPRs, PC, HI/LO), start dormant,
+and are selected lowest-priority-value first. Delay and sleep move a thread to
+Waiting with a wake deadline that the clock honours.
+
+Services are addressed by vR's own ABI numbers, kept deliberately separate from
+Sony syscall numbers so no fabricated Sony constants live in the tree. The
+implemented set is: delay, sleep, exit thread, exit game, create/start/delete
+thread, get thread id, system time low and wide, display frame-buffer get and
+set, and controller polling. File I/O entry points exist and report "not found"
+rather than returning invented data, because the virtual file system is not
+mounted yet. Any unlisted number returns a documented unsupported error and is
+counted, so a guest can branch on it.
+
+## VFPU
+
+The register file holds the 128 S registers, the eight 4x4 matrix views, the
+control registers, and the condition flag. Arithmetic covers vector
+add/sub/mul/div/min/max, neg/abs/sqrt/rcp/rsq, scale, move, zero/one, dot and
+homogeneous dot, 4x4 matrix multiply, identity and zero, float/integer
+conversions including truncating conversion, the Allegrex constant table, and
+conditional moves.
+
+COP2 is wired for MFC2/MTC2/CFC2/CTC2, so guest code can move words between the
+GPRs and the VFPU file. The VFPU instruction opcode space itself is not decoded
+yet: that needs the full Allegrex encoding tables, and guessing them would break
+real code, so it is left explicitly unimplemented instead.
+
+## Disc images
+
+ISO9660 and PBP read through a block-source interface. CSO/CISO images are
+supported as a wrapper around any block source: the header and index table are
+validated, uncompressed blocks are read directly, and compressed blocks are
+inflated with raw deflate. One block is cached, so sequential reads decompress
+once per block.
+
 ## Runtime integration
 
-The shared runtime now exposes a versioned C ABI for core registration, enumeration, and session lifecycle. The PSP interpreter is not registered as a playable core: it lacks the complete memory map, Allegrex/VFPU execution, interrupts, system services, media loading, graphics, and audio required to run titles. A mock core exercises the registry and session state machine in host-native tests.
+The shared runtime exposes a versioned C ABI for core registration, enumeration,
+and session lifecycle. The PSP core is still not registered as a playable core:
+it lacks VFPU instruction decode, PRX decryption and import resolution, the media
+engine, audio, and UMD mounting. A mock core exercises the registry and session
+state machine in host-native tests.
 
 ## Correctness requirements
 

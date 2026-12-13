@@ -5,8 +5,12 @@
 #include <vector>
 
 #include "../memory/psp_memory.h"
+#include "psp_cop0.h"
+#include "psp_vfpu.h"
 
 namespace vr::psp {
+
+class PspKernel;
 
 enum class CpuFault : std::uint8_t {
     None,
@@ -16,7 +20,11 @@ enum class CpuFault : std::uint8_t {
     DataOutOfRange,
     ReservedInstruction,
     ControlTransferInDelaySlot,
-    ArithmeticOverflow
+    ArithmeticOverflow,
+    // Raised when a syscall, break, or coprocessor instruction runs without the
+    // subsystem it needs attached (no kernel, or no VFPU decode).
+    NoKernelAttached,
+    UnsupportedCoprocessor
 };
 
 class MipsCpu {
@@ -36,6 +44,16 @@ public:
     [[nodiscard]] std::uint32_t lo() const noexcept { return lo_; }
     [[nodiscard]] CpuFault fault() const noexcept { return fault_; }
 
+    // Attaches the kernel/HLE services. Syscall instructions dispatch into it,
+    // timer interrupts merge into COP0, and MMIO reads and writes route through it.
+    void attach_kernel(PspKernel* kernel) noexcept { kernel_ = kernel; }
+    [[nodiscard]] PspKernel* kernel() const noexcept { return kernel_; }
+
+    [[nodiscard]] Cop0& cop0() noexcept { return cop0_; }
+    [[nodiscard]] const Cop0& cop0() const noexcept { return cop0_; }
+    [[nodiscard]] Vfpu& vfpu() noexcept { return vfpu_; }
+    [[nodiscard]] const Vfpu& vfpu() const noexcept { return vfpu_; }
+
     [[nodiscard]] bool read_u8(std::uint32_t address, std::uint8_t& value) const;
     [[nodiscard]] bool read_u16(std::uint32_t address, std::uint16_t& value) const;
     [[nodiscard]] bool read_u32(std::uint32_t address, std::uint32_t& value) const;
@@ -50,6 +68,9 @@ private:
 
     std::vector<std::uint8_t> memory_;
     PspMemory* bus_{nullptr};
+    PspKernel* kernel_{nullptr};
+    Cop0 cop0_{};
+    Vfpu vfpu_{};
     std::uint32_t registers_[32]{};
     std::uint32_t pc_{0};
     std::uint32_t next_pc_{4};
