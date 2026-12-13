@@ -1,5 +1,6 @@
 add_library(vr_psp_loader STATIC
-    psp_elf_loader.cpp
+        psp_elf_loader.cpp
+        psp_elf_relocations.cpp
 )
 
 target_include_directories(vr_psp_loader PUBLIC

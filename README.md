@@ -35,7 +35,7 @@ Working and covered by host-native tests: the Allegrex integer interpreter, the 
 Still missing, and what keeps titles from running:
 
 - VFPU instruction decode. The register file and arithmetic exist and COP2 word transfers work, but the VFPU opcode space is not decoded into them yet; that needs the full Allegrex encoding tables rather than approximations.
-- PRX decryption, relocation, and import/export resolution. Encrypted or compressed module payloads need the hardware keys, which are not available here, so commercial executables cannot be loaded.
+- PRX import/export resolution by NID and automatic .lib.stub scanning, plus PRX decryption. Relocations (R_MIPS_32/26/HI16/LO16/16/GPREL16, DT_REL and DT_RELA), image rebasing and syscall-stub installation are implemented and tested. Encrypted or compressed module payloads still need the hardware keys, which are not available here, so commercial executables cannot be loaded.
 - Media engine (MPEG/H.264 decode), audio output, UMD mounting, and DMA.
 - Complete Allegrex coverage beyond the integer subset that is tested.
 - Cache behaviour and the full MMIO map beyond the timer block.
