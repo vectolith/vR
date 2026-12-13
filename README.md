@@ -34,7 +34,7 @@ Working and covered by host-native tests: the Allegrex integer interpreter, the 
 
 Still missing, and what keeps titles from running:
 
-- VFPU instruction decode. The register file and arithmetic exist and COP2 word transfers work, but the VFPU opcode space is not decoded into them yet; that needs the full Allegrex encoding tables rather than approximations.
+- VFPU operations outside the interpreter's modelled subset. The decoder covers the whole opcode space (op1/op2/op3, matrix, conversions, prefixes, random, load/store) and executes the arithmetic, single-source math, constant, conversion, matrix multiply/transform and load/store forms. Operations it does not model - vsbn, vrot, vcrsp/vqmul, vsrt/vbfy/vocp/vsgn/vfad/vavg, vf2h/vh2f, vsbz/vlgb, the vi2c family, the random generators, vwbn and the vmtvc/vmfvc transfers - are named and counted in VfpuExecutor::unimplemented() instead of producing wrong register values.
 - PRX import/export resolution by NID and automatic .lib.stub scanning, plus PRX decryption. Relocations (R_MIPS_32/26/HI16/LO16/16/GPREL16, DT_REL and DT_RELA), image rebasing and syscall-stub installation are implemented and tested. Encrypted or compressed module payloads still need the hardware keys, which are not available here, so commercial executables cannot be loaded.
 - Media engine (MPEG/H.264 decode), audio output, UMD mounting, and DMA.
 - Complete Allegrex coverage beyond the integer subset that is tested.

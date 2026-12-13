@@ -7,6 +7,8 @@
 #include "../memory/psp_memory.h"
 #include "psp_cop0.h"
 #include "psp_vfpu.h"
+#include "psp_vfpu_decode.h"
+#include "psp_vfpu_exec.h"
 
 namespace vr::psp {
 
@@ -71,6 +73,7 @@ private:
     PspKernel* kernel_{nullptr};
     Cop0 cop0_{};
     Vfpu vfpu_{};
+    VfpuExecutor vfpu_exec_{vfpu_};
     std::uint32_t registers_[32]{};
     std::uint32_t pc_{0};
     std::uint32_t next_pc_{4};

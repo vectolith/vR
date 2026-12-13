@@ -66,8 +66,9 @@ void MipsCpu::reset(std::uint32_t entry_point) {
     fault_ = CpuFault::None;
     in_delay_slot_ = false;
     branch_scheduled_ = false;
-    cop0_.reset();
-    vfpu_.reset();
+        cop0_.reset();
+        vfpu_.reset();
+        vfpu_exec_.reset();
 }
 
 bool MipsCpu::load_words(std::uint32_t address, const std::vector<std::uint32_t>& words) {
@@ -399,9 +400,16 @@ CpuFault MipsCpu::step() {
         }
         break;
     }
-    default:
+    default: {
+        // The VFPU group (0x18, 0x19, 0x1B, 0x32, 0x34, 0x36, 0x37, 0x3A, 0x3C,
+        // 0x3E, 0x3F) is decoded from the word rather than a switch table.
+        if (const auto vfpu_op = decode_vfpu(instruction); vfpu_op.has_value()) {
+            vfpu_exec_.execute(*vfpu_op, current_pc, reg(vfpu_op->gpr_base), bus_);
+            break;
+        }
         fault_ = CpuFault::ReservedInstruction;
         break;
+    }
     }
 
     registers_[0] = 0;

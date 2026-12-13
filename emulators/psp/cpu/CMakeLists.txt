@@ -1,5 +1,7 @@
 add_library(vr_psp_cpu STATIC
-    mips_cpu.cpp
+        mips_cpu.cpp
+        psp_vfpu_decode.cpp
+        psp_vfpu_exec.cpp
     psp_cop0.cpp
     psp_kernel.cpp
     psp_timer.cpp
