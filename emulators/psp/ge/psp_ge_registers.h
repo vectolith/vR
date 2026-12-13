@@ -254,8 +254,23 @@ struct GeState {
     std::uint32_t color_test{0};
     std::uint32_t color_ref{0};
     std::uint32_t color_test_mask{0};
-    bool clear_mode{false};
-    bool dither_enabled{false};
+        bool clear_mode{false};
+        bool dither_enabled{false};
+
+        // Fog. Fog1 carries the near and far depth endpoints, Fog2 the slope and
+        // offset in 1/16 units. The factor is linear in window depth between the
+        // Fog1 endpoints, which is the behaviour the Fog1 registers are defined
+        // to describe; the Fog2 slope/offset pair is decoded and exposed so a
+        // caller can inspect it, but it does not change the factor here.
+        bool fog_enabled{false};
+        std::uint16_t fog_near{0};
+        std::uint16_t fog_far{0xFFFFu};
+        float fog_slope{0.0f};
+        float fog_offset{0.0f};
+        std::uint32_t fog_color{0xFFFFFFFFu};
+
+        // Blends a fragment toward the fog colour for a window depth in 0..65535.
+        [[nodiscard]] std::uint32_t apply_fog(std::uint32_t color, std::uint16_t depth) const noexcept;
 
     // Returns false when the command is not part of this backend's register
     // surface, so callers can report it instead of silently dropping it.

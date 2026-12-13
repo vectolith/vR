@@ -173,9 +173,13 @@ void GeRasterizer::shade(int x, int y, float z, float u, float v, std::uint32_t 
         }
     }
 
-    if (state_.alpha_blend_enabled) {
-        result = blend(result, target_.read_color(x, y));
-    }
+        if (state_.fog_enabled) {
+            result = state_.apply_fog(result, depth);
+        }
+
+        if (state_.alpha_blend_enabled) {
+            result = blend(result, target_.read_color(x, y));
+        }
 
     target_.write_color(x, y, result);
 

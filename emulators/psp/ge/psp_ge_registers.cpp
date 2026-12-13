@@ -276,15 +276,61 @@ bool GeState::write_command(GeCommand command, std::uint32_t argument) {
     case GeCommand::ClearMode:
         clear_mode = argument != 0;
         return true;
-    case GeCommand::DitherEnable:
-        dither_enabled = argument != 0;
-        return true;
+        case GeCommand::DitherEnable:
+            dither_enabled = argument != 0;
+            return true;
+        case GeCommand::FogEnable:
+            fog_enabled = argument != 0;
+            return true;
+        case GeCommand::Fog1:
+            fog_near = static_cast<std::uint16_t>(argument & 0xFFFFu);
+            fog_far = static_cast<std::uint16_t>((argument >> 16) & 0xFFFFu);
+            return true;
+        case GeCommand::Fog2: {
+            const auto signed_half = [](std::uint32_t bits) {
+                return static_cast<float>(static_cast<std::int16_t>(bits & 0xFFFFu)) / 16.0f;
+            };
+            fog_slope = signed_half(argument);
+            fog_offset = signed_half(argument >> 16);
+            return true;
+        }
+        case GeCommand::FogColor:
+            fog_color = ge_decode_color(argument, GePixelFormat::Rgba8888);
+            return true;
     default:
         return false;
     }
 }
 
-GeBlendFactor GeState::blend_source_factor() const noexcept {
+    std::uint32_t GeState::apply_fog(std::uint32_t color, std::uint16_t depth) const noexcept {
+        const int near = static_cast<int>(fog_near);
+        const int far = static_cast<int>(fog_far);
+        float factor = 0.0f;
+        if (far > near) {
+            factor = (static_cast<float>(static_cast<int>(depth) - near)) /
+                     static_cast<float>(far - near);
+        } else {
+            // Degenerate or inverted range: everything at or past the near plane is fogged.
+            factor = depth >= fog_near ? 1.0f : 0.0f;
+        }
+        factor = factor < 0.0f ? 0.0f : (factor > 1.0f ? 1.0f : factor);
+        if (factor == 0.0f) return color;
+
+        const auto mix = [factor](std::uint32_t value, std::uint32_t target) {
+            return static_cast<std::uint32_t>(static_cast<float>(value) +
+                                              (static_cast<float>(target) - static_cast<float>(value)) * factor + 0.5f);
+        };
+        const auto channel = [](std::uint32_t argb, int shift) {
+            return static_cast<std::uint32_t>((argb >> shift) & 0xFFu);
+        };
+        const std::uint32_t r = mix(channel(color, 16), channel(fog_color, 16));
+        const std::uint32_t g = mix(channel(color, 8), channel(fog_color, 8));
+        const std::uint32_t b = mix(channel(color, 0), channel(fog_color, 0));
+        const std::uint32_t a = mix(channel(color, 24), channel(fog_color, 24));
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    GeBlendFactor GeState::blend_source_factor() const noexcept {
     return static_cast<GeBlendFactor>(blend_mode & 0xFu);
 }
 

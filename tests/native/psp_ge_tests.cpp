@@ -474,8 +474,35 @@ int main() {
         expect((sampler.sample(0.125f, 0.125f) >> 24) == 0u, "dxt5 endpoint alpha follows the indices");
     }
 
-    if (failures != 0) {
-        std::cerr << failures << " GE tests failed\n";
+        {
+            // Fog registers decode, and the factor is linear in window depth
+            // between the Fog1 near/far endpoints.
+            GeState state;
+            expect(state.write_command(GeCommand::FogEnable, 1), "fog enable accepted");
+            expect(state.fog_enabled, "fog enabled");
+            expect(state.write_command(GeCommand::Fog1, (0x8000u << 16) | 0x2000u), "fog1 accepted");
+            expect(state.fog_near == 0x2000, "fog near decoded");
+            expect(state.fog_far == 0x8000, "fog far decoded");
+            expect(state.write_command(GeCommand::Fog2, 0x0010u | (0x0020u << 16)), "fog2 accepted");
+            expect(std::fabs(state.fog_slope - 1.0f) < 1e-4f, "fog slope is 1/16 units");
+            expect(std::fabs(state.fog_offset - 2.0f) < 1e-4f, "fog offset is 1/16 units");
+            expect(state.write_command(GeCommand::FogColor, 0xFF000000u), "fog color accepted");
+            expect(state.fog_color == 0xFF000000u, "fog color is opaque black");
+
+            const std::uint32_t white = 0xFFFFFFFFu;
+            expect(state.apply_fog(white, 0x1000) == white, "below fog near the fragment is untouched");
+            expect(state.apply_fog(white, 0x8000) == 0xFF000000u, "at fog far the fragment is the fog colour");
+            const std::uint32_t halfway = state.apply_fog(white, 0x5000);
+            expect(near_channel(halfway, 0, 128, 2), "halfway fog mixes the blue channel");
+            expect(near_channel(halfway, 24, 255, 0), "fog keeps the fragment opaque");
+
+            state.fog_enabled = false;
+            expect(state.write_command(GeCommand::FogEnable, 0), "fog disable accepted");
+            expect(!state.fog_enabled, "fog disabled");
+        }
+
+        if (failures != 0) {
+            std::cerr << failures << " GE tests failed\n";
         return EXIT_FAILURE;
     }
     std::cout << "All GE tests passed\n";
