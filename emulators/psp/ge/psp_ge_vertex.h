@@ -8,11 +8,12 @@ namespace vr::psp {
 // A decoded GE vertex. Positions are 12.4 fixed point screen pixels for
 // through-mode vertices, and model-space floats for transformed vertices that
 // the transform unit projects.
-struct GeVertex {
-    float position[3]{0.0f, 0.0f, 0.0f};
-    float texture[2]{0.0f, 0.0f};
-    std::uint32_t color{0xFFFFFFFFu};
-};
+    struct GeVertex {
+        float position[3]{0.0f, 0.0f, 0.0f};
+        float normal[3]{0.0f, 0.0f, 1.0f};
+        float texture[2]{0.0f, 0.0f};
+        std::uint32_t color{0xFFFFFFFFu};
+    };
 
 enum class GeVertexLayout : std::uint8_t { Supported, Unsupported };
 
@@ -53,8 +54,10 @@ enum GeVertexBits : std::uint32_t {
     kThrough = 1u << 23
 };
 
-// Words one vertex occupies in a vertex array, or 0 when the layout needs a
-// feature this backend does not decode (normals, skinning, morph targets).
+    // Words one vertex occupies in a vertex array, or 0 when the layout needs a
+    // feature this backend does not decode (skinning, morph targets). Normals are
+    // decoded as their own whole words: eight-bit normals occupy one word even
+    // where the hardware would pack them alongside other eight-bit fields.
 [[nodiscard]] std::size_t ge_vertex_word_count(std::uint32_t vertex_type) noexcept;
 
 [[nodiscard]] GeIndexType ge_index_type(std::uint32_t vertex_type) noexcept;

@@ -76,6 +76,14 @@ std::uint32_t ge_encode_color(std::uint32_t argb, GePixelFormat format) noexcept
 }
 
 bool GeState::write_command(GeCommand command, std::uint32_t argument) {
+    // The lighting and material block is decoded by its own state object, which
+    // also owns the four light parameter ranges that are not named commands here.
+    if (lighting.write_register(static_cast<std::uint8_t>(command), argument)) {
+        if (command == GeCommand::LightingEnable) lighting_enabled = argument != 0;
+        if (command == GeCommand::ReverseNormal) reverse_normal = argument != 0;
+        return true;
+    }
+
     switch (command) {
     case GeCommand::FrameBufPtr:
         frame_address = argument;

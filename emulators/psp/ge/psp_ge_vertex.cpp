@@ -52,8 +52,16 @@ std::size_t ge_vertex_word_count(std::uint32_t vertex_type) noexcept {
     if ((vertex_type & kMorphCountMask) != 0) return 0;
     if ((vertex_type & kWeightCountMask) != 0) return 0;
     if ((vertex_type & kWeightMask) != 0) return 0;
-    if ((vertex_type & kNormalMask) != 0) return 0;
     if ((vertex_type & kPositionMask) == 0) return 0;
+
+    std::size_t normal_words = 0;
+    switch (vertex_type & kNormalMask) {
+    case kNormalFloat: normal_words = 3u; break;
+    case kNormal16Bit: normal_words = 2u; break;
+    case kNormal8Bit: normal_words = 1u; break;
+    default: break; // no normals
+    }
+    if (normal_words != 0 && (vertex_type & kThrough) != 0) return 0;
 
     std::size_t words = 0;
 
@@ -65,6 +73,8 @@ std::size_t ge_vertex_word_count(std::uint32_t vertex_type) noexcept {
     }
 
     if ((vertex_type & kColorMask) != 0) words += 1u;
+
+    words += normal_words;
 
     switch (vertex_type & kPositionMask) {
     case kPositionFloat: words += 3u; break;
@@ -125,6 +135,31 @@ GeVertexLayout ge_decode_vertex(std::uint32_t vertex_type,
     case kColor4444: out.color = decode_4444(words[index++]); break;
     case kColor5551: out.color = decode_5551(words[index++]); break;
     case kColor565: out.color = decode_5650(words[index++]); break;
+    default: break;
+    }
+
+    switch (vertex_type & kNormalMask) {
+    case kNormalFloat:
+        out.normal[0] = read_float(words[index]);
+        out.normal[1] = read_float(words[index + 1]);
+        out.normal[2] = read_float(words[index + 2]);
+        index += 3;
+        break;
+    case kNormal16Bit: {
+        const std::uint32_t low = words[index++];
+        const std::uint32_t high = words[index++];
+        out.normal[0] = static_cast<float>(static_cast<std::int16_t>(low & 0xFFFFu)) / 32767.0f;
+        out.normal[1] = static_cast<float>(static_cast<std::int16_t>((low >> 16) & 0xFFFFu)) / 32767.0f;
+        out.normal[2] = static_cast<float>(static_cast<std::int16_t>(high & 0xFFFFu)) / 32767.0f;
+        break;
+    }
+    case kNormal8Bit: {
+        const std::uint32_t word = words[index++];
+        out.normal[0] = static_cast<float>(static_cast<std::int8_t>(word & 0xFFu)) / 127.0f;
+        out.normal[1] = static_cast<float>(static_cast<std::int8_t>((word >> 8) & 0xFFu)) / 127.0f;
+        out.normal[2] = static_cast<float>(static_cast<std::int8_t>((word >> 16) & 0xFFu)) / 127.0f;
+        break;
+    }
     default: break;
     }
 

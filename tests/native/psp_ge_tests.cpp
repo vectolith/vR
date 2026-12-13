@@ -49,7 +49,10 @@ int main() {
     {
         const std::uint32_t vtype = kTexCoord8Bit | kColor565 | kPosition16Bit;
         expect(ge_vertex_word_count(vtype) == 4, "vertex word count");
-        expect(ge_vertex_word_count(vtype | kNormal8Bit) == 0, "normals unsupported");
+        expect(ge_vertex_word_count(vtype | kNormal8Bit) == 5, "8-bit normals add one word");
+        expect(ge_vertex_word_count(vtype | kNormal16Bit) == 6, "16-bit normals add two words");
+        expect(ge_vertex_word_count(vtype | kNormalFloat) == 7, "float normals add three words");
+        expect(ge_vertex_word_count(vtype | kNormal8Bit | kThrough) == 0, "through mode rejects normals");
         expect(ge_vertex_word_count(vtype | (1u << 18)) == 0, "morph unsupported");
         expect(ge_vertex_word_count(vtype | kWeight8Bit) == 0, "weights unsupported");
         expect(ge_index_type(vtype) == GeIndexType::None, "no index stream by default");
@@ -189,12 +192,13 @@ int main() {
         expect(result.status == GeListStatus::UnsupportedCommand, "bezier reported unsupported");
         expect(result.stop_command == 0x05u, "stop command recorded");
 
-        const std::vector<std::uint32_t> registers = {cmd(0x7B, 0), cmd(0x0F, 0)};
+        const std::vector<std::uint32_t> registers = {cmd(0x7B, 0x3F8000u), cmd(0xED, 0), cmd(0x0F, 0)};
         for (std::size_t i = 0; i < registers.size(); ++i) {
             memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), registers[i]);
         }
         const GeListResult finished = context.run(PspMemory::kRamBase);
         expect(finished.status == GeListStatus::Finished, "finish ends the list");
+        expect(state.lighting.lights[0].attenuation[0] > 0.0f, "0x7B decodes as light attenuation");
         expect(finished.unknown_registers == 1, "unknown register counted");
     }
 
@@ -501,7 +505,53 @@ int main() {
             expect(!state.fog_enabled, "fog disabled");
         }
 
-        if (failures != 0) {
+        {
+        const std::uint32_t lit_type = kTexCoord8Bit | kColor8888 | kNormal8Bit | kPosition16Bit;
+        // u/v, colour, normal (0, 0, 127), position.
+        const std::uint32_t words[] = {0x00402000u, 0xFFFFFFFFu, 0x007F0000u, 0x01000200u, 0x00000100u};
+        GeVertex vertex;
+        expect(ge_decode_vertex(lit_type, words, 5, vertex) == GeVertexLayout::Supported, "lit vertex decodes");
+        expect(std::fabs(vertex.normal[0]) < 1e-4f && std::fabs(vertex.normal[1]) < 1e-4f, "8-bit normal x/y are zero");
+        expect(std::fabs(vertex.normal[2] - 1.0f) < 1e-3f, "8-bit normal z is unit length");
+    }
+
+    {
+        GeLightingState lighting;
+        expect(lighting.write_register(0x17, 1), "lighting enable accepted");
+        expect(lighting.enabled, "lighting enabled");
+        expect(lighting.write_register(0x53, 4), "material update selects diffuse");
+        expect(lighting.write_register(0x56, 0x00FFFFFFu), "material diffuse accepted");
+        expect(lighting.write_register(0x18, 1), "light 0 enabled");
+        expect(lighting.write_register(0x5F, 0), "light 0 is directional");
+        expect(lighting.write_register(0x6F, 0), "light 0 direction x");
+        expect(lighting.write_register(0x70, 0), "light 0 direction y");
+        expect(lighting.write_register(0x71, 0xBF0000u), "light 0 direction z is -1");
+
+        const float origin[3]{0.0f, 0.0f, 0.0f};
+        const float facing[3]{0.0f, 0.0f, 1.0f};
+        const float away[3]{0.0f, 0.0f, -1.0f};
+        expect(lighting.shade(origin, facing) == 0xFFFFFFFFu, "vertex facing the light is fully lit");
+        expect(lighting.shade(origin, away) == 0xFF000000u, "vertex facing away keeps only ambient");
+
+        expect(lighting.write_register(0x5F, 1), "light 0 becomes a point light");
+        expect(lighting.write_register(0x65, 0x3F0000u), "point light position z is 1");
+        expect(lighting.write_register(0x6F, 0), "point light direction reset");
+        expect(lighting.write_register(0x70, 0), "point light direction reset y");
+        expect(lighting.write_register(0x71, 0xBF0000u), "point light direction reset z");
+        expect(lighting.write_register(0x7B, 0x3F0000u), "constant attenuation 1");
+        expect(lighting.write_register(0x7C, 0), "linear attenuation 0");
+        expect(lighting.write_register(0x7D, 0), "quadratic attenuation 0");
+        expect(std::fabs(lighting.lights[0].position[2] - 1.0f) < 1e-3f, "point light position decoded");
+        expect(lighting.shade(origin, facing) == 0xFFFFFFFFu, "point light at distance 1 is unattenuated");
+
+        expect(lighting.write_register(0x7B, 0x400000u), "constant attenuation 2");
+        const std::uint32_t dim = lighting.shade(origin, facing);
+        expect(((dim >> 16) & 0xFFu) >= 126u && ((dim >> 16) & 0xFFu) <= 130u, "constant attenuation 2 halves the light");
+
+        expect(!lighting.write_register(0xBE, 0), "an unrelated register is not a lighting register");
+    }
+
+    if (failures != 0) {
             std::cerr << failures << " GE tests failed\n";
         return EXIT_FAILURE;
     }

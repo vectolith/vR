@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "psp_ge_lighting.h"
 #include "psp_ge_transform.h"
 
 namespace vr::psp {
@@ -219,6 +220,7 @@ struct GeState {
     bool cull_face_enabled{false};
     bool lighting_enabled{false};
     bool reverse_normal{false};
+    GeLightingState lighting{};
 
     bool texture_enabled{false};
     GeTextureFormat texture_format{GeTextureFormat::Rgba8888};

@@ -31,7 +31,7 @@ ctest --test-dir build/native --output-on-failure
 - Complete exception behavior.
 - MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
 - PSP system software/HLE services, module loading, media formats, audio, and controller devices.
-- The graphics engine backend covers a documented subset only (see below): no lighting, morph targets, bone weights, splines/beziers, fog, dithering, swizzled textures, texture filtering, or GE texture transfers.
+- The graphics engine backend covers a documented subset only (see below): no specular lighting, morph targets, bone weights, splines/beziers, dithering, or GE texture transfers.
 - Save data, networking, firmware/content management, and game compatibility.
 
 ## Graphics engine (GE)
@@ -68,14 +68,25 @@ Implemented:
       both linear and 16-byte/8-row swizzled layouts, plus DXT1, DXT3, and DXT5
       block-compressed textures (four-colour, three-colour plus transparent, and
       interpolated alpha modes).
-    - Fog: FogEnable, Fog1 near/far endpoints, Fog2 slope and offset, and FogColor.
-      The fragment colour is mixed toward the fog colour linearly in window depth
-      between the Fog1 endpoints; Fog2 is decoded and exposed on the state but does
-      not alter the factor.
-    
-    Not implemented: lighting and normals, dithering, bezier/spline patches,
-    skinning, and GE texture transfers. Those report as unsupported rather than
-    being approximated.
+        - Fog: FogEnable, Fog1 near/far endpoints, Fog2 slope and offset, and FogColor.
+          The fragment colour is mixed toward the fog colour linearly in window depth
+          between the Fog1 endpoints; Fog2 is decoded and exposed on the state but does
+          not alter the factor.
+        - Lighting: LightingEnable, LightEnable0-3, LightType0-3, the four light
+          parameter blocks (position LX/LY/LZ, direction LDX/LDY/LDZ, attenuation
+          LKA/LKB/LKC, specular exponent LKS, spot cutoff LKO, and the LAC/LDC/LSC
+          colours), MaterialUpdate and the material colour registers, MaterialAlpha,
+          MaterialSpecularCoef, AmbientColor/AmbientAlpha, LightMode, and ReverseNormal.
+          Normals decode from VTYPE for 8-bit, 16-bit, and float layouts. Shading is
+          per vertex in world space: emissive, the global ambient term, and one ambient
+          plus diffuse term per enabled light, with constant/linear/quadratic distance
+          attenuation for point and spot lights and a cutoff plus exponent for spots.
+          Specular lighting is stored but not evaluated, and normals occupy their own
+          words instead of sharing sub-word fields with eight-bit positions.
+        
+        Not implemented: specular lighting, dithering, bezier/spline patches, skinning
+        and bone weights, morph targets, and GE texture transfers. Those report as
+        unsupported rather than being approximated.
 
 ## Runtime integration
 

@@ -1,6 +1,7 @@
 add_library(vr_psp_ge STATIC
-    psp_ge.cpp
-    psp_ge_raster.cpp
+        psp_ge.cpp
+        psp_ge_lighting.cpp
+        psp_ge_raster.cpp
     psp_ge_registers.cpp
     psp_ge_target.cpp
     psp_ge_transform.cpp

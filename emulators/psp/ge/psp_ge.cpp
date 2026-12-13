@@ -61,9 +61,24 @@ GeRasterVertex GeContext::to_raster(const GeVertex& vertex) const noexcept {
         out.z = std::clamp(z16 / 65535.0f, 0.0f, 1.0f);
     }
 
-    out.u = vertex.texture[0];
-    out.v = vertex.texture[1];
-    out.color = vertex.color;
+        out.u = vertex.texture[0];
+        out.v = vertex.texture[1];
+        out.color = vertex.color;
+
+        if (state_.lighting.enabled) {
+            // Lighting happens in world space: the position through the world matrix,
+            // the normal through its linear part.
+            float world_position[3]{vertex.position[0], vertex.position[1], vertex.position[2]};
+            ge_matrix_apply(state_.transform.world, vertex.position, world_position);
+            const GeMatrix& world = state_.transform.world;
+            float world_normal[3]{0.0f, 0.0f, 0.0f};
+            for (int column = 0; column < 3; ++column) {
+                world_normal[column] = vertex.normal[0] * world.m[0][column] +
+                                       vertex.normal[1] * world.m[1][column] +
+                                       vertex.normal[2] * world.m[2][column];
+            }
+            out.color = state_.lighting.shade(world_position, world_normal);
+        }
     out.inv_w = 1.0f;
     return out;
 }
