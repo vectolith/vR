@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "../hw/psp_dmac.h"
 #include "../memory/psp_memory.h"
 #include "psp_cop0.h"
 #include "psp_timer.h"
@@ -86,6 +87,8 @@ public:
 
     [[nodiscard]] PspTimer& timer() noexcept { return timer_; }
     [[nodiscard]] const PspTimer& timer() const noexcept { return timer_; }
+    [[nodiscard]] Dmac& dmac() noexcept { return dmac_; }
+    [[nodiscard]] const Dmac& dmac() const noexcept { return dmac_; }
     [[nodiscard]] Cop0& cop0() noexcept { return cop0_; }
     [[nodiscard]] const Cop0& cop0() const noexcept { return cop0_; }
 
@@ -140,6 +143,7 @@ private:
     PspMemory& memory_;
     Cop0& cop0_;
     PspTimer timer_;
+    Dmac dmac_;
     FrameBuffer frame_buffer_{};
     std::vector<Thread> threads_{};
     std::uint32_t current_{0};

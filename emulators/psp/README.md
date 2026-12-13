@@ -27,10 +27,13 @@ ctest --test-dir build/native --output-on-failure
 ## Not implemented
 
 - Full Allegrex instruction coverage and PSP-specific extensions.
-- PRX relocations, imports/exports, module startup, VFPU and coprocessor execution. PBP parsing does not implement PRX decryption or compression handling.
-- Complete exception behavior.
-- MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
-- PSP system software/HLE services, module loading, media formats, audio, and controller devices.
+- PRX decryption and compression. Retail executables are encrypted with keys that are not published, so commercial content cannot be loaded at all; the loader accepts unencrypted ELF only. This is the reason no retail title runs.
+- PRX relocations, import/export resolution, and module startup.
+- VFPU instruction decode. The register file, vector and matrix arithmetic, conversions and COP2 transfers are implemented; mapping the opcode space onto them is not.
+- The media engine (MPEG-4/H.264 decode), audio output, a streaming UMD mount, save data, and networking.
+- Game compatibility: no title has been run end to end.
+
+Implemented and no longer on this list: complete exception delivery and ERET, interrupts with the IntC enable mask, SYS_TIMER and its four alarms, MMIO routing, the thread scheduler and HLE service table, DMA channels, lighting with specular, dithering, bezier and spline patches, skinning, morph targets, normals, and GE texture transfers.
 - The graphics engine backend covers the documented command set below (see "Graphics engine (GE)"), including lighting with specular, dithering, bezier/spline patches, skinning, morph targets, and GE texture transfers.
 - Save data, networking, firmware/content management, and game compatibility.
 

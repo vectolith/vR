@@ -15,10 +15,11 @@ constexpr std::uint32_t kDefaultStackSize = 0x40000u;
 
 } // namespace
 
-PspKernel::PspKernel(PspMemory& memory, Cop0& cop0) : memory_(memory), cop0_(cop0) { reset(); }
+PspKernel::PspKernel(PspMemory& memory, Cop0& cop0) : memory_(memory), cop0_(cop0), dmac_(memory) { reset(); }
 
 void PspKernel::reset() {
     timer_.reset();
+    dmac_.reset();
     cop0_.reset();
     frame_buffer_ = FrameBuffer{};
     threads_.clear();
@@ -141,11 +142,13 @@ std::string PspKernel::read_c_string(std::uint32_t address) const {
 
 bool PspKernel::read_mmio(std::uint32_t address, std::uint32_t& value) const noexcept {
     if (timer_.handles(address)) return timer_.read(address, value);
+    if (dmac_.contains(address)) return dmac_.read_u32(address, value);
     return false;
 }
 
 bool PspKernel::write_mmio(std::uint32_t address, std::uint32_t value) noexcept {
     if (timer_.handles(address)) return timer_.write(address, value);
+    if (dmac_.contains(address)) return dmac_.write_u32(address, value);
     return false;
 }
 

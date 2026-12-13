@@ -4,10 +4,12 @@ add_library(vr_psp_cpu STATIC
     psp_kernel.cpp
     psp_timer.cpp
     psp_vfpu.cpp
+    ../hw/psp_dmac.cpp
 )
 
 target_include_directories(vr_psp_cpu PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 target_link_libraries(vr_psp_cpu PUBLIC vr_psp_memory)
