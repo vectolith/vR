@@ -31,7 +31,7 @@ ctest --test-dir build/native --output-on-failure
 - Complete exception behavior.
 - MMIO, cache behavior, interrupts, timers, DMA, and scheduler.
 - PSP system software/HLE services, module loading, media formats, audio, and controller devices.
-- The graphics engine backend covers a documented subset only (see below): no specular lighting, morph targets, bone weights, splines/beziers, dithering, or GE texture transfers.
+- The graphics engine backend covers the documented command set below (see "Graphics engine (GE)"), including lighting with specular, dithering, bezier/spline patches, skinning, morph targets, and GE texture transfers.
 - Save data, networking, firmware/content management, and game compatibility.
 
 ## Graphics engine (GE)
@@ -81,12 +81,26 @@ Implemented:
           per vertex in world space: emissive, the global ambient term, and one ambient
           plus diffuse term per enabled light, with constant/linear/quadratic distance
           attenuation for point and spot lights and a cutoff plus exponent for spots.
-          Specular lighting is stored but not evaluated, and normals occupy their own
-          words instead of sharing sub-word fields with eight-bit positions.
-        
-        Not implemented: specular lighting, dithering, bezier/spline patches, skinning
-        and bone weights, morph targets, and GE texture transfers. Those report as
-        unsupported rather than being approximated.
+          Specular lighting evaluates a Blinn-Phong highlight per light using the LKS
+          exponent scaled by MaterialSpecularCoef, with the camera position recovered
+          from the view matrix.
+        - Vertex layout: attributes are decoded byte-exactly in hardware order (bone
+          weights, texcoords, colour, normal, position), each aligned to its own size,
+          with the record padded to the widest alignment. Eight-bit normals cost three
+          bytes, not a word.
+        - Dithering: DitherEnable applies the 4x4 ordered matrix when writing 16-bit
+          framebuffer formats (5650, 5551, 4444), in quarter-LSB units.
+        - Bezier and spline patches: BEZIER and SPLINE decode the u/v patch counts,
+          read 16 control vertices per patch, and tessellate with PatchDivision using
+          Bernstein weights for bezier and the uniform cubic B-spline basis for spline.
+        - Skinning: up to 8 bone matrices streamed through BoneMatrixNumber/BoneMatrixData,
+          blended per vertex by its weights and applied before the world transform to
+          both position and normal.
+        - Morph targets: MorphWeight0-7, with the vertex record carrying morph_count
+          complete vertices back to back; positions, normals, texcoords, and colours
+          are blended by weight.
+        - GE texture transfers: TransferSrc/SrcW/Dst/DstW/SrcPos/DstPos/Size/Start copy
+          blocks inside VRAM at 32, 24, 16, and 8-bit widths.
 
 ## Runtime integration
 

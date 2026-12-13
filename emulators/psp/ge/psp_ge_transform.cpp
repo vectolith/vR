@@ -73,6 +73,77 @@ void GeTransformState::reset_matrix(GeMatrixSlot slot) noexcept {
     }
 }
 
+void GeTransformState::write_bone(float value) noexcept {
+    if (bone_count >= kMaxBones) {
+        bone_count = 0;
+    }
+    bones[bone_count].m[bone_cursor / 3u][bone_cursor % 3u] = value;
+    ++bone_cursor;
+    if (bone_cursor == 12u) {
+        bone_cursor = 0;
+        ++bone_count;
+        if (bone_count >= kMaxBones) bone_count = 0;
+    }
+}
+
+void GeTransformState::reset_bones() noexcept {
+    for (GeMatrix& bone : bones) bone = ge_matrix_identity();
+    bone_count = 0;
+    bone_cursor = 0;
+}
+
+bool GeTransformState::skin_matrix(const float weights[8], std::uint8_t weight_count,
+                                   GeMatrix& out) const noexcept {
+    if (weights == nullptr || weight_count == 0) return false;
+
+    out = GeMatrix{};
+    float total = 0.0f;
+    for (std::uint8_t i = 0; i < weight_count && i < kMaxBones; ++i) {
+        const float weight = weights[i];
+        if (weight == 0.0f) continue;
+        total += weight;
+        for (int row = 0; row < 4; ++row) {
+            for (int column = 0; column < 3; ++column) {
+                out.m[row][column] += weight * bones[i].m[row][column];
+            }
+        }
+    }
+    if (total == 0.0f) return false;
+    return true;
+}
+
+void ge_eye_position(const GeTransformState& transform, float out[3]) noexcept {
+    const GeMatrix& view = transform.view;
+    const float a = view.m[0][0], b = view.m[0][1], c = view.m[0][2];
+    const float d = view.m[1][0], e = view.m[1][1], f = view.m[1][2];
+    const float g = view.m[2][0], h = view.m[2][1], i = view.m[2][2];
+    const float t0 = view.m[3][0], t1 = view.m[3][1], t2 = view.m[3][2];
+
+    const float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if (det == 0.0f) {
+        out[0] = 0.0f;
+        out[1] = 0.0f;
+        out[2] = 0.0f;
+        return;
+    }
+    const float inv = 1.0f / det;
+
+    // Inverse of the linear part, then the eye is minus the translation through it.
+    const float i00 = (e * i - f * h) * inv;
+    const float i01 = (c * h - b * i) * inv;
+    const float i02 = (b * f - c * e) * inv;
+    const float i10 = (f * g - d * i) * inv;
+    const float i11 = (a * i - c * g) * inv;
+    const float i12 = (c * d - a * f) * inv;
+    const float i20 = (d * h - e * g) * inv;
+    const float i21 = (b * g - a * h) * inv;
+    const float i22 = (a * e - b * d) * inv;
+
+    out[0] = -(t0 * i00 + t1 * i10 + t2 * i20);
+    out[1] = -(t0 * i01 + t1 * i11 + t2 * i21);
+    out[2] = -(t0 * i02 + t1 * i12 + t2 * i22);
+}
+
 bool ge_transform_project(const GeTransformState& transform,
                          const float model[3],
                          float screen[3]) noexcept {

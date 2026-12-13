@@ -45,6 +45,24 @@ struct GeTransformState {
 
     bool projection_loaded{false};
 
+    // Bone matrices stream in through BONEMATRIXNUMBER/BONEMATRIXDATA, twelve
+    // 24-bit float words per 4x3 matrix, in the same row-major order as the
+    // world/view/projection matrices. Skinning weights address them in upload
+    // order, starting at index 0.
+    static constexpr std::size_t kMaxBones = 8;
+    GeMatrix bones[kMaxBones]{};
+    std::uint32_t bone_count{0};
+    std::uint32_t bone_cursor{0};
+
+    void write_bone(float value) noexcept;
+    void reset_bones() noexcept;
+
+    // Blends the bone matrices selected by a vertex's weights. Returns false when
+    // the vertex carries no usable weights, in which case the caller should use
+    // the world matrix alone.
+    [[nodiscard]] bool skin_matrix(const float weights[8], std::uint8_t weight_count,
+                                   GeMatrix& out) const noexcept;
+
     // Matrices stream in one 24-bit float word per command, twelve words per
     // 4x3 matrix, row-major.
     void write_matrix(GeMatrixSlot slot, std::uint32_t word24) noexcept;
@@ -57,6 +75,9 @@ private:
 // Projects a model-space point to screen pixels (12.4 fixed point divided down to
 // pixels, matching the viewport registers). Returns false when the point is at or
 // behind the eye.
+// Camera position in world space, recovered from the view matrix.
+void ge_eye_position(const GeTransformState& transform, float out[3]) noexcept;
+
 [[nodiscard]] bool ge_transform_project(const GeTransformState& transform,
                                         const float model[3],
                                         float screen[3]) noexcept;

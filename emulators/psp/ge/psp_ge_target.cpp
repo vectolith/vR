@@ -54,9 +54,48 @@ std::uint32_t GeVramTarget::read_color(int x, int y) const noexcept {
     return decode_pixel(raw, state_.frame_format);
 }
 
+namespace {
+
+// The GE dithers 8-bit channel values down to the 5/6/4-bit framebuffer formats
+// with a fixed 4x4 ordered matrix. Entries are in quarter-LSB units, so a
+// channel is nudged by at most half a quantisation step.
+constexpr int kDitherMatrix[4][4] = {
+    {-4, 0, -3, 1},
+    {2, -2, 3, -1},
+    {-3, 1, -4, 0},
+    {3, -1, 2, -2},
+};
+
+[[nodiscard]] std::uint32_t apply_dither(std::uint32_t argb, int x, int y,
+                                         GePixelFormat format) noexcept {
+    const int offset = kDitherMatrix[y & 3][x & 3];
+    // Quantisation step per channel in 8-bit units.
+    int step_r = 8, step_g = 8, step_b = 8, step_a = 8;
+    switch (format) {
+    case GePixelFormat::Rgb565: step_g = 4; break;
+    case GePixelFormat::Rgba5551: break;
+    case GePixelFormat::Rgba4444:
+        step_r = step_g = step_b = step_a = 17;
+        break;
+    default:
+        return argb; // 8888 framebuffers need no dithering
+    }
+
+    const auto nudge = [&](int shift, int step) {
+        const int value = static_cast<int>((argb >> shift) & 0xFFu) + offset * step / 4;
+        return static_cast<std::uint32_t>(value < 0 ? 0 : (value > 255 ? 255 : value));
+    };
+
+    return (nudge(24, step_a) << 24) | (nudge(16, step_r) << 16) | (nudge(8, step_g) << 8) |
+           nudge(0, step_b);
+}
+
+} // namespace
+
 void GeVramTarget::write_color(int x, int y, std::uint32_t argb) noexcept {
     const std::uint32_t address = color_offset(x, y);
-    const std::uint32_t raw = ge_encode_color(argb, state_.frame_format);
+    const std::uint32_t shaded = state_.dither_enabled ? apply_dither(argb, x, y, state_.frame_format) : argb;
+    const std::uint32_t raw = ge_encode_color(shaded, state_.frame_format);
     if (bytes_per_pixel() == 4u) {
         (void)write_memory_.write_u32(address, raw);
     } else {

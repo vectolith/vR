@@ -7,13 +7,16 @@ namespace vr::psp {
 
 // A decoded GE vertex. Positions are 12.4 fixed point screen pixels for
 // through-mode vertices, and model-space floats for transformed vertices that
-// the transform unit projects.
-    struct GeVertex {
-        float position[3]{0.0f, 0.0f, 0.0f};
-        float normal[3]{0.0f, 0.0f, 1.0f};
-        float texture[2]{0.0f, 0.0f};
-        std::uint32_t color{0xFFFFFFFFu};
-    };
+// the transform unit projects. Skinning weights are normalised 0..1 and apply
+// to the bone matrices in upload order.
+struct GeVertex {
+    float position[3]{0.0f, 0.0f, 0.0f};
+    float normal[3]{0.0f, 0.0f, 1.0f};
+    float texture[2]{0.0f, 0.0f};
+    std::uint32_t color{0xFFFFFFFFu};
+    float weights[8]{};
+    std::uint8_t weight_count{0};
+};
 
 enum class GeVertexLayout : std::uint8_t { Supported, Unsupported };
 
@@ -54,20 +57,47 @@ enum GeVertexBits : std::uint32_t {
     kThrough = 1u << 23
 };
 
-    // Words one vertex occupies in a vertex array, or 0 when the layout needs a
-    // feature this backend does not decode (skinning, morph targets). Normals are
-    // decoded as their own whole words: eight-bit normals occupy one word even
-    // where the hardware would pack them alongside other eight-bit fields.
-[[nodiscard]] std::size_t ge_vertex_word_count(std::uint32_t vertex_type) noexcept;
+// Byte layout of one vertex array record. Fields are laid out in hardware order
+// (weights, texture coordinates, colour, normal, position), each aligned to its
+// own size, and the record is padded to the largest alignment. With morph
+// targets the record holds \`morph_count\` complete vertices back to back, so
+// \`stride\` is \`single_stride * morph_count\`.
+struct GeVertexLayoutInfo {
+    bool supported{false};
+    bool through{false};
+    std::uint8_t morph_count{1};
+    std::uint8_t weight_count{0};
+
+    std::size_t single_stride{0};
+    std::size_t stride{0};
+
+    std::size_t weight_offset{0};
+    std::size_t tc_offset{0};
+    std::size_t color_offset{0};
+    std::size_t normal_offset{0};
+    std::size_t position_offset{0};
+
+    std::uint8_t weight_format{0};
+    std::uint8_t tc_format{0};
+    std::uint8_t color_format{0};
+    std::uint8_t normal_format{0};
+    std::uint8_t position_format{0};
+};
+
+[[nodiscard]] GeVertexLayoutInfo ge_vertex_layout(std::uint32_t vertex_type) noexcept;
 
 [[nodiscard]] GeIndexType ge_index_type(std::uint32_t vertex_type) noexcept;
 
 // True when VTYPE says positions are already in screen space.
 [[nodiscard]] bool ge_vertex_is_through(std::uint32_t vertex_type) noexcept;
 
-[[nodiscard]] GeVertexLayout ge_decode_vertex(std::uint32_t vertex_type,
-                                              const std::uint32_t* words,
-                                              std::size_t word_count,
+// Decodes one vertex record of \`layout.stride\` bytes. With morph targets the
+// sub-vertices are blended with \`morph_weights\`, exactly as the transform unit
+// does. \`available\` is the number of bytes readable at \`data\`.
+[[nodiscard]] GeVertexLayout ge_decode_vertex(const GeVertexLayoutInfo& layout,
+                                              const std::uint8_t* data,
+                                              std::size_t available,
+                                              const float morph_weights[8],
                                               GeVertex& out) noexcept;
 
 } // namespace vr::psp

@@ -284,6 +284,53 @@ bool GeState::write_command(GeCommand command, std::uint32_t argument) {
     case GeCommand::ClearMode:
         clear_mode = argument != 0;
         return true;
+        case GeCommand::BoneMatrixNumber:
+            transform.bone_count = argument & 0x7u;
+            transform.bone_cursor = 0;
+            return true;
+        case GeCommand::BoneMatrixData:
+            transform.write_bone(ge_float24(argument));
+            return true;
+        case GeCommand::MorphWeight0:
+        case GeCommand::MorphWeight1:
+        case GeCommand::MorphWeight2:
+        case GeCommand::MorphWeight3:
+        case GeCommand::MorphWeight4:
+        case GeCommand::MorphWeight5:
+        case GeCommand::MorphWeight6:
+        case GeCommand::MorphWeight7:
+            morph_weights[static_cast<std::uint8_t>(command) - 0x2Cu] = ge_float24(argument);
+            return true;
+        case GeCommand::PatchDivision:
+            patch_division = argument & 0xFFFFu;
+            return true;
+        case GeCommand::PatchPrimitive:
+            patch_primitive = argument & 0x3u;
+            return true;
+        case GeCommand::PatchFacing:
+            patch_facing = argument & 0x1u;
+            return true;
+        case GeCommand::TransferSrc:
+            transfer_src = argument & 0xFFFFFFu;
+            return true;
+        case GeCommand::TransferSrcWidth:
+            transfer_src_width = argument & 0x3u;
+            return true;
+        case GeCommand::TransferDst:
+            transfer_dst = argument & 0xFFFFFFu;
+            return true;
+        case GeCommand::TransferDstWidth:
+            transfer_dst_width = argument & 0x3u;
+            return true;
+        case GeCommand::TransferSrcPos:
+            transfer_src_pos = argument & 0x7FF7FFu;
+            return true;
+        case GeCommand::TransferDstPos:
+            transfer_dst_pos = argument & 0x7FF7FFu;
+            return true;
+        case GeCommand::TransferSize:
+            transfer_size = argument & 0x7FF7FFu;
+            return true;
         case GeCommand::DitherEnable:
             dither_enabled = argument != 0;
             return true;

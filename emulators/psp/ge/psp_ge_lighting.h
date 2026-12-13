@@ -33,10 +33,9 @@ struct GeMaterial {
     float specular_coefficient{0.0f};
 };
 
-// Per-vertex lighting as the GE transform unit performs it: ambient, emissive
-// and one diffuse term per enabled light. Specular lighting is accepted and
-// stored but not evaluated, and normals are treated per vertex as the hardware
-// does for the diffuse term only.
+// Per-vertex lighting as the GE transform unit performs it: ambient, emissive,
+// one diffuse term per enabled light, and a Blinn-Phong specular term using the
+// light's LKS exponent scaled by MATERIALSPECULARCOEF.
 struct GeLightingState {
     bool enabled{false};
     bool reverse_normal{false};
@@ -51,10 +50,12 @@ struct GeLightingState {
     // lighting/material register block so the caller can keep decoding.
     bool write_register(std::uint8_t command, std::uint32_t argument) noexcept;
 
-    // Shades one vertex from its world-space position and normal. The result is
+    // Shades one vertex from its world-space position and normal, with the
+    // camera position in world space for the specular term. The result is
     // 0xAARRGGBB with the material alpha.
     [[nodiscard]] std::uint32_t shade(const float world_position[3],
-                                      const float world_normal[3]) const noexcept;
+                                      const float world_normal[3],
+                                      const float eye[3]) const noexcept;
 };
 
 // Light parameter register block, matching the hardware command ids.

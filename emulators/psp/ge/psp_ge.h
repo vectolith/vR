@@ -16,7 +16,7 @@ enum class GeListStatus : std::uint8_t {
     Completed,                // END (0x0C)
     Finished,                 // FINISH (0x0F)
     UnsupportedCommand,       // a command outside this backend's subset
-    UnsupportedVertexLayout,  // VTYPE uses morph/normals/bone weights
+        UnsupportedVertexLayout,  // VTYPE has no position or an unusable layout
     InvalidAddress,           // list or vertex data left mapped memory
     CallStackOverflow,
     BudgetExhausted
@@ -55,7 +55,11 @@ public:
 
 private:
     [[nodiscard]] GeRasterVertex to_raster(const GeVertex& vertex) const noexcept;
+    bool collect_vertices(std::uint32_t count, std::vector<GeVertex>& out, GeListResult& result);
+    void emit_primitive(std::uint32_t type, const std::vector<GeVertex>& vertices, GeListResult& result);
     void draw_primitive(std::uint32_t type, std::uint32_t count, GeListResult& result);
+    void draw_patches(bool spline, std::uint32_t argument, GeListResult& result);
+    void run_transfer();
 
     PspMemory& memory_;
     GeState state_{};
@@ -64,6 +68,7 @@ private:
     std::uint32_t vertex_address_{0};
     std::uint32_t index_address_{0};
     std::vector<std::uint32_t> scratch_;
+    std::vector<std::uint8_t> vertex_scratch_;
 };
 
 } // namespace vr::psp

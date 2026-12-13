@@ -51,6 +51,14 @@ enum class GeCommand : std::uint8_t {
     LogicOpEnable = 0x28,
     BoneMatrixNumber = 0x2A,
     BoneMatrixData = 0x2B,
+    MorphWeight0 = 0x2C,
+    MorphWeight1 = 0x2D,
+    MorphWeight2 = 0x2E,
+    MorphWeight3 = 0x2F,
+    MorphWeight4 = 0x30,
+    MorphWeight5 = 0x31,
+    MorphWeight6 = 0x32,
+    MorphWeight7 = 0x33,
     PatchDivision = 0x36,
     PatchPrimitive = 0x37,
     PatchFacing = 0x38,
@@ -99,6 +107,10 @@ enum class GeCommand : std::uint8_t {
     TexBufWidth0 = 0xA8,
     ClutAddr = 0xB0,
     ClutAddrUpper = 0xB1,
+    TransferSrc = 0xB2,
+    TransferSrcWidth = 0xB3,
+    TransferDst = 0xB4,
+    TransferDstWidth = 0xB5,
     TexSize0 = 0xB8,
     TexMapMode = 0xC0,
     TexShadeLs = 0xC1,
@@ -242,6 +254,25 @@ struct GeState {
 
     bool alpha_blend_enabled{false};
     GeTransformState transform{};
+
+    // Morph targets: one weight per VTYPE morph slot, slot 0 defaulting to 1.
+    float morph_weights[8]{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+
+    // Bezier/spline tessellation. PatchDivision holds the u count in bits 0-7
+    // and the v count in bits 8-15; zero means a single division.
+    std::uint32_t patch_division{0};
+    std::uint32_t patch_primitive{0};
+    std::uint32_t patch_facing{0};
+
+    // Block transfer registers, in VRAM byte offsets and 0-3 pixel width codes
+    // (0 = 32-bit, 1 = 24-bit, 2 = 16-bit, 3 = 8-bit).
+    std::uint32_t transfer_src{0};
+    std::uint32_t transfer_src_width{0};
+    std::uint32_t transfer_dst{0};
+    std::uint32_t transfer_dst_width{0};
+    std::uint32_t transfer_src_pos{0};
+    std::uint32_t transfer_dst_pos{0};
+    std::uint32_t transfer_size{0};
 
     std::uint32_t blend_mode{0};
     std::uint32_t blend_fixed_a{0};

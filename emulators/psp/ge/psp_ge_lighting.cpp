@@ -162,7 +162,8 @@ bool GeLightingState::write_register(std::uint8_t command, std::uint32_t argumen
 }
 
 std::uint32_t GeLightingState::shade(const float world_position[3],
-                                     const float world_normal[3]) const noexcept {
+                                     const float world_normal[3],
+                                     const float eye[3]) const noexcept {
     float normal[3]{0.0f, 0.0f, 1.0f};
     if (!normalize3(world_normal, normal)) {
         normal[0] = 0.0f;
@@ -180,6 +181,18 @@ std::uint32_t GeLightingState::shade(const float world_position[3],
         material.emissive[1] + ambient[1] * material.ambient[1],
         material.emissive[2] + ambient[2] * material.ambient[2],
     };
+
+    // Direction from the surface to the camera, for the specular term.
+    float to_eye[3]{0.0f, 0.0f, 1.0f};
+    bool have_eye = false;
+    if (eye != nullptr) {
+        const float to_eye_raw[3]{
+            eye[0] - world_position[0],
+            eye[1] - world_position[1],
+            eye[2] - world_position[2],
+        };
+        have_eye = normalize3(to_eye_raw, to_eye);
+    }
 
     for (const GeLight& light : lights) {
         if (!light.enabled) continue;
@@ -232,6 +245,29 @@ std::uint32_t GeLightingState::shade(const float world_position[3],
         for (int channel = 0; channel < 3; ++channel) {
             rgb[channel] += weight * (light.ambient[channel] * material.ambient[channel] +
                                       light.diffuse[channel] * material.diffuse[channel] * diffuse);
+        }
+
+        // Specular: Blinn-Phong against the half vector, with LKS as the exponent
+        // and MATERIALSPECULARCOEF as the intensity multiplier. A light without an
+        // exponent contributes no highlight, which is how the register is used.
+        if (have_eye && light.specular_exponent > 0.0f && material.specular_coefficient > 0.0f) {
+            float halfway[3]{
+                to_light[0] + to_eye[0],
+                to_light[1] + to_eye[1],
+                to_light[2] + to_eye[2],
+            };
+            float half_normal[3]{0.0f, 0.0f, 1.0f};
+            if (normalize3(halfway, half_normal)) {
+                float cosine = dot3(normal, half_normal);
+                if (two_sided && cosine < 0.0f) cosine = -cosine;
+                if (cosine > 0.0f) {
+                    const float highlight =
+                        std::pow(cosine, light.specular_exponent) * material.specular_coefficient * weight;
+                    for (int channel = 0; channel < 3; ++channel) {
+                        rgb[channel] += light.specular[channel] * material.specular[channel] * highlight;
+                    }
+                }
+            }
         }
     }
 
