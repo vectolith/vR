@@ -166,7 +166,7 @@ The 0x3C matrix group runs vcrsp.t and vqmul.q through one opcode split by
 vector size, and vrot drives each rotation row from its five-bit immediate.
 
 COP2 is wired for MFC2/MTC2/CFC2/CTC2, so guest code can move words between the
-GPRs and the VFPU file. vmtvc/vmfvc have no decode entry yet; the rest of the
+GPRs and the VFPU file. vmtvc/vmfvc move whole quads between a vector register and the 16-word control file, one low byte per lane; the rest of the
 decoded space executes.
 
 ## Disc images

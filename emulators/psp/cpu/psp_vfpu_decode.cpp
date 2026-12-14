@@ -190,6 +190,26 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             case 8: return make(word, {VfpuOpcode::Vsrt3, "vsrt3"}, size);
             case 9: return make(word, {VfpuOpcode::Vsrt4, "vsrt4"}, size);
             case 10: return make(word, {VfpuOpcode::Vsgn, "vsgn"}, size);
+            case 16:
+            case 17: {
+                // The control transfers live in this slot and move whole quads.
+                // One field names the vector register, the other names the
+                // control register; the low byte of the field is the register.
+                const bool write = inner == 17u;
+                VfpuInstruction out{};
+                out.opcode = write ? VfpuOpcode::Vmtvc : VfpuOpcode::Vmfvc;
+                out.name = write ? "vmtvc" : "vmfvc";
+                out.valid = true;
+                out.immediate = static_cast<std::int16_t>(write ? (word & 0xFFu) : ((word >> 8) & 0xFFu));
+                if (write) {
+                    out.vs = VectorOperand{address_from_field((word >> 8) & 0x7Fu), 4, false};
+                    out.vd = out.vs;
+                } else {
+                    out.vd = VectorOperand{address_from_field(word & 0x7Fu), 4, false};
+                    out.vs = out.vd;
+                }
+                return out;
+            }
             default: return std::nullopt;
             }
         }

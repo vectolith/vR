@@ -32,6 +32,59 @@ constexpr float kConstants[20] = {
     return bits;
 }
 
+// Single-to-half conversion with round to nearest even, and the exact inverse.
+[[nodiscard]] std::uint16_t float_to_half_bits(float value) {
+    const std::uint32_t bits = float_bits(value);
+    const std::uint32_t sign = (bits >> 16) & 0x8000u;
+    const std::uint32_t raw_exponent = (bits >> 23) & 0xFFu;
+    std::uint32_t mantissa = bits & 0x007FFFFFu;
+    if (raw_exponent == 0xFFu) {
+        const std::uint32_t payload = mantissa != 0u ? (0x200u | (mantissa >> 13)) : 0u;
+        return static_cast<std::uint16_t>(sign | 0x7C00u | payload);
+    }
+    const int exponent = static_cast<int>(raw_exponent) - 127 + 15;
+    if (exponent >= 0x1F) return static_cast<std::uint16_t>(sign | 0x7C00u);
+    if (exponent <= 0) {
+        if (exponent < -10) return static_cast<std::uint16_t>(sign);
+        mantissa |= 0x00800000u;
+        const std::uint32_t shift = static_cast<std::uint32_t>(1 - exponent + 13);
+        std::uint32_t half = mantissa >> shift;
+        const std::uint32_t remainder = mantissa & ((1u << shift) - 1u);
+        const std::uint32_t halfway = 1u << (shift - 1u);
+        if (remainder > halfway || (remainder == halfway && (half & 1u) != 0u)) ++half;
+        return static_cast<std::uint16_t>(sign | half);
+    }
+    std::uint32_t half = (static_cast<std::uint32_t>(exponent) << 10) | (mantissa >> 13);
+    const std::uint32_t remainder = mantissa & 0x1FFFu;
+    if (remainder > 0x1000u || (remainder == 0x1000u && (half & 1u) != 0u)) ++half;
+    return static_cast<std::uint16_t>(sign | half);
+}
+
+[[nodiscard]] float half_bits_to_float(std::uint16_t half) {
+    const std::uint32_t sign = static_cast<std::uint32_t>(half & 0x8000u) << 16;
+    const std::uint32_t exponent = (half >> 10) & 0x1Fu;
+    const std::uint32_t mantissa = half & 0x3FFu;
+    std::uint32_t bits = sign;
+    if (exponent == 0u) {
+        if (mantissa != 0u) {
+            std::uint32_t normalised = mantissa;
+            int shift = -1;
+            do {
+                ++shift;
+                normalised <<= 1;
+            } while ((normalised & 0x400u) == 0u);
+            bits = sign | (static_cast<std::uint32_t>(127 - 15 - shift) << 23) | ((normalised & 0x3FFu) << 13);
+        }
+    } else if (exponent == 0x1Fu) {
+        bits = sign | 0x7F800000u | (mantissa << 13);
+    } else {
+        bits = sign | ((exponent - 15u + 127u) << 23) | (mantissa << 13);
+    }
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
 // Lane index for an instruction whose result is wider than the declared vector
 // size (the unpack forms write several lanes per source element).
 [[nodiscard]] int expand_index(const VectorOperand& operand, int lane, int total_lanes) {
@@ -649,11 +702,14 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
         return true;
     }
     case VfpuOpcode::Vf2h: {
+        // Two source lanes collapse into one: the low half of the result is the
+        // first float converted to binary16, the high half the second.
         const int pairs = std::max(1, static_cast<int>(size) / 2);
         for (int pair = 0; pair < pairs; ++pair) {
-            const std::uint32_t low = float_bits(read_lane(instruction.vs, static_cast<std::uint8_t>(pair * 2))) >> 16;
-            const std::uint32_t high = float_bits(read_lane(instruction.vs, static_cast<std::uint8_t>(pair * 2 + 1))) & 0xFFFF0000u;
-            vfpu_.set_bits(expand_index(instruction.vd, pair, pairs), low | high);
+            const std::uint32_t low = float_to_half_bits(read_lane(instruction.vs, static_cast<std::uint8_t>(pair * 2)));
+            const std::uint32_t high = static_cast<std::uint32_t>(
+                float_to_half_bits(read_lane(instruction.vs, static_cast<std::uint8_t>(pair * 2 + 1))));
+            vfpu_.set_bits(expand_index(instruction.vd, pair, pairs), low | (high << 16));
         }
         clear_prefixes();
         return true;
@@ -663,8 +719,8 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
         const int outputs = words * 2;
         for (int lane = 0; lane < outputs; ++lane) {
             const std::uint32_t word = vfpu_.bits(vfpu_lane_index(instruction.vs, lane / 2));
-            const std::uint32_t half = (word >> (16 * (lane % 2))) & 0xFFFFu;
-            vfpu_.set_bits(expand_index(instruction.vd, lane, outputs), half << 16);
+            const auto half = static_cast<std::uint16_t>((word >> (16 * (lane % 2))) & 0xFFFFu);
+            vfpu_.set_bits(expand_index(instruction.vd, lane, outputs), float_bits(half_bits_to_float(half)));
         }
         clear_prefixes();
         return true;
@@ -744,6 +800,28 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
             if (instruction.opcode == VfpuOpcode::Vrndf1) bits = 0x3F800000u | (value & 0x007FFFFFu);
             if (instruction.opcode == VfpuOpcode::Vrndf2) bits = 0x40000000u | (value & 0x007FFFFFu);
             vfpu_.set_bits(vfpu_lane_index(instruction.vd, lane), bits);
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vmtvc:
+    case VfpuOpcode::Vmfvc: {
+        // The control file stores one byte per vector lane, so a transfer packs
+        // the low byte of each of the four lanes into a single control word.
+        const int control_index = static_cast<int>(instruction.immediate) & 0xF;
+        if (instruction.opcode == VfpuOpcode::Vmtvc) {
+            std::uint32_t packed = 0;
+            for (int lane = 0; lane < 4; ++lane) {
+                packed |= (vfpu_.bits(vfpu_lane_index(instruction.vs, static_cast<std::uint8_t>(lane))) & 0xFFu)
+                          << (8 * lane);
+            }
+            vfpu_.set_control(control_index, packed);
+        } else {
+            const std::uint32_t packed = vfpu_.control(control_index);
+            for (int lane = 0; lane < 4; ++lane) {
+                vfpu_.set_bits(vfpu_lane_index(instruction.vd, static_cast<std::uint8_t>(lane)),
+                               (packed >> (8 * lane)) & 0xFFu);
+            }
         }
         clear_prefixes();
         return true;

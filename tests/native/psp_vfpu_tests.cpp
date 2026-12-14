@@ -240,7 +240,52 @@ int main() {
     const auto f2h = decode_vfpu(word34(1u, 18u, 0u, 32u, 4));
     expect(f2h.has_value() && f2h->opcode == VfpuOpcode::Vf2h, "vf2h decodes");
     expect(executor.execute(*f2h, 0x1040u), "vf2h executes");
-    expect(vfpu.bits(0) == 0x40003F80u && vfpu.bits(1) == 0x40804040u, "vf2h packs the top half of each float");
+    expect(vfpu.bits(0) == 0x40003C00u && vfpu.bits(1) == 0x44004200u, "vf2h writes binary16 halves");
+
+    // Rounding is to nearest even, and the inverse is exact for representable values.
+    vfpu.set_s(32, 0.1f);
+    vfpu.set_s(33, -2.5f);
+    const auto f2hRound = decode_vfpu(word34(1u, 18u, 0u, 32u, 2));
+    expect(f2hRound.has_value(), "vf2h.p decodes");
+    expect(executor.execute(*f2hRound, 0x1041u), "vf2h.p executes");
+    expect(vfpu.bits(0) == 0xC1002E66u, "vf2h rounds 0.1 and -2.5 to binary16");
+
+    vfpu.set_bits(32, 0xC1002E66u);
+    const auto h2f = decode_vfpu(word34(1u, 19u, 0u, 32u, 2));
+    expect(h2f.has_value() && h2f->opcode == VfpuOpcode::Vh2f, "vh2f decodes");
+    expect(executor.execute(*h2f, 0x1042u), "vh2f executes");
+    expect(std::fabs(vfpu.s(0) - 0.0999755859375f) < 1e-9f && vfpu.s(1) == -2.5f &&
+               vfpu.s(2) == 0.0f && vfpu.s(3) == 0.0f,
+           "vh2f expands binary16 to float");
+
+    // vmtvc packs the low byte of each lane into the named control register.
+    vfpu.set_bits(32, 0x00000011u);
+    vfpu.set_bits(33, 0x00000022u);
+    vfpu.set_bits(34, 0x00000033u);
+    vfpu.set_bits(35, 0x00000044u);
+    const auto mtvc = decode_vfpu(0xD0510000u | (field(address(1, 0, 0)) << 8) | 0x03u);
+    expect(mtvc.has_value() && mtvc->opcode == VfpuOpcode::Vmtvc, "vmtvc decodes");
+    expect(mtvc->immediate == 0x03, "vmtvc reads the control register number");
+    expect(executor.execute(*mtvc, 0x1044u), "vmtvc executes");
+    expect(vfpu.control(3) == 0x44332211u, "vmtvc packs four lane bytes");
+
+    // vmfvc is the inverse.
+    const auto mfvc = decode_vfpu(0xD0500000u | (0x03u << 8) | field(address(0, 2, 0)));
+    expect(mfvc.has_value() && mfvc->opcode == VfpuOpcode::Vmfvc, "vmfvc decodes");
+    expect(mfvc->immediate == 0x03, "vmfvc reads the control register number");
+    expect(executor.execute(*mfvc, 0x1045u), "vmfvc executes");
+    expect(vfpu.bits(8) == 0x11u && vfpu.bits(9) == 0x22u && vfpu.bits(10) == 0x33u && vfpu.bits(11) == 0x44u,
+           "vmfvc unpacks four lane bytes");
+
+    // A source prefix reaches the vrot angle.
+    vfpu.set_s(32, 0.5f);
+    const auto negate = decode_vfpu((0x37u << 26) | 0x08u);
+    expect(negate.has_value() && negate->opcode == VfpuOpcode::Vpfxs, "vpfxs negate decodes");
+    expect(executor.execute(*negate, 0x1046u), "vpfxs negate executes");
+    const auto rot = decode_vfpu((0x3Cu << 26) | (29u << 21) | (0x01u << 16) | (field(address(0, 4, 0)) << 8) | field(address(0, 5, 0)));
+    expect(rot.has_value() && rot->opcode == VfpuOpcode::Vrot, "vrot decodes");
+    expect(executor.execute(*rot, 0x1047u), "vrot executes with a source prefix");
+    expect(vfpu.s(20) < -0.70f && vfpu.s(21) > 0.70f, "the prefix negates the angle before sin/cos");
 
     // vi2uc.q keeps the mantissa byte of each lane and clamps negatives to zero.
     vfpu.set_bits(32, 0x7F800000u);

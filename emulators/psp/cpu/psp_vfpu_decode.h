@@ -39,7 +39,6 @@ enum class VfpuOpcode : std::uint8_t {
     VnRcp, VnSin, VRexp2,
     Vcst, Vf2in, Vf2iz, Vf2iu, Vf2id, Vi2f, Vcmov, Vwbn,
     VMmov, VMidt, VMzero, VMone,
-    VCmp2,
     Vf2h, Vh2f, VSbz, VLgb, Vuc2ifs, Vc2i, Vus2i, Vs2i,
     Vi2uc, Vi2c, Vi2us, Vi2s,
     Vrnds, Vrndi, Vrndf1, Vrndf2,
