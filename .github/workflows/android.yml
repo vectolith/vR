@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   assemble:
-    runs-on: ubuntu-latest
+    # self-hosted runner from vectolith-labs/gha (labels: self-hosted, linux, x64, gha)
+    runs-on: [self-hosted, linux, x64, gha]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
