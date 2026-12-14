@@ -2,8 +2,11 @@
 
 #include "../cpu/psp_errors.h"
 
+#include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <sys/stat.h>
+#include <system_error>
 
 namespace vr::psp {
 namespace {
@@ -34,6 +37,7 @@ void Vfs::unmount() {
         if (handle.file != nullptr) std::fclose(handle.file);
     }
     handles_.clear();
+    directories_.clear();
     root_.clear();
     next_id_ = 1;
 }
@@ -45,7 +49,12 @@ bool Vfs::resolve(const std::string& guest_path, std::string& host_path) const {
 
     std::string relative = guest_path;
     while (!relative.empty() && relative.front() == '/') relative.erase(relative.begin());
-    if (relative.empty()) return false;
+    // A path of nothing but slashes names the mount point itself, which directory
+    // walks and stat calls legitimately ask for.
+    if (relative.empty()) {
+        host_path = root_;
+        return true;
+    }
 
     // A NUL inside the guest string would let a caller smuggle a second path past
     // the checks above.
@@ -75,6 +84,14 @@ const Vfs::Handle* Vfs::find(std::int32_t id) const {
 std::int32_t Vfs::open(const std::string& guest_path, std::uint32_t flags) {
     std::string host_path;
     if (!resolve(guest_path, host_path)) return kErrorPermissionDenied;
+
+    // A directory is not a file: opening one for reading or writing is a permission
+    // error on the real device, not a not-found, and fopen would happily hand back a
+    // stream that fails on first read.
+    {
+        std::error_code ec;
+        if (std::filesystem::is_directory(host_path, ec) && !ec) return kErrorPermissionDenied;
+    }
 
     const bool read = (flags & static_cast<std::uint32_t>(VfsOpen::Read)) != 0u;
     const bool write = (flags & static_cast<std::uint32_t>(VfsOpen::Write)) != 0u;
@@ -174,6 +191,91 @@ std::int32_t Vfs::size(std::int32_t id) {
     if (std::fseek(handle->file, position, SEEK_SET) != 0) return kErrorIo;
     handle->size = length;
     return static_cast<std::int32_t>(length);
+}
+
+namespace {
+
+// Host timestamps arrive as time_t seconds; the HLE layer turns them into a
+// ScePspDateTime, so all this has to do is carry the seconds across.
+std::int64_t to_unix(std::filesystem::file_time_type when) {
+    const auto system_time = std::chrono::system_clock::now() +
+                             (when - std::filesystem::file_time_type::clock::now());
+    return std::chrono::duration_cast<std::chrono::seconds>(system_time.time_since_epoch()).count();
+}
+
+} // namespace
+
+Vfs::DirHandle* Vfs::find_dir(std::int32_t id) {
+    for (auto& handle : directories_) {
+        if (handle.id == id) return &handle;
+    }
+    return nullptr;
+}
+
+std::int32_t Vfs::dopen(const std::string& guest_path) {
+    std::string host_path;
+    if (!resolve(guest_path, host_path)) return kErrorPermissionDenied;
+
+    std::error_code ignored;
+    if (!std::filesystem::is_directory(host_path, ignored)) {
+        return std::filesystem::exists(host_path, ignored) ? kErrorNotDirectory : kErrorNotFound;
+    }
+
+    DirHandle handle{};
+    handle.id = next_id_++;
+    std::error_code iterator_error;
+    std::filesystem::directory_iterator iterator(host_path, iterator_error);
+    if (iterator_error) return kErrorIo;
+    for (const auto& entry : iterator) {
+        std::error_code entry_error;
+        VfsDirEntry item{};
+        item.name = entry.path().filename().string();
+        if (item.name.empty()) continue;
+        item.is_directory = entry.is_directory(entry_error);
+        if (!item.is_directory) item.size = entry.file_size(entry_error);
+        item.modified_unix = to_unix(entry.last_write_time(entry_error));
+        handle.entries.push_back(std::move(item));
+    }
+    // Directory order on the host is arbitrary; a guest that walks a directory
+    // expects a stable sequence within one open, which sorting makes true.
+    std::sort(handle.entries.begin(), handle.entries.end(),
+              [](const VfsDirEntry& lhs, const VfsDirEntry& rhs) { return lhs.name < rhs.name; });
+
+    directories_.push_back(std::move(handle));
+    return directories_.back().id;
+}
+
+std::int32_t Vfs::dread(std::int32_t id, VfsDirEntry& out) {
+    DirHandle* handle = find_dir(id);
+    if (handle == nullptr) return kErrorInvalidHandle;
+    if (handle->cursor >= handle->entries.size()) return 0;
+    out = handle->entries[handle->cursor++];
+    return 1;
+}
+
+std::int32_t Vfs::dclose(std::int32_t id) {
+    const auto it = std::find_if(directories_.begin(), directories_.end(),
+                                 [id](const DirHandle& handle) { return handle.id == id; });
+    if (it == directories_.end()) return kErrorInvalidHandle;
+    directories_.erase(it);
+    return 0;
+}
+
+std::int32_t Vfs::getstat(const std::string& guest_path, VfsStat& status) {
+    std::string host_path;
+    if (!resolve(guest_path, host_path)) return kErrorPermissionDenied;
+
+    std::error_code ignored;
+    if (!std::filesystem::exists(host_path, ignored)) return kErrorNotFound;
+
+    status = VfsStat{};
+    status.is_directory = std::filesystem::is_directory(host_path, ignored);
+    if (!status.is_directory) {
+        const auto size = std::filesystem::file_size(host_path, ignored);
+        if (!ignored) status.size = size;
+    }
+    status.modified_unix = to_unix(std::filesystem::last_write_time(host_path, ignored));
+    return 0;
 }
 
 } // namespace vr::psp

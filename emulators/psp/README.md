@@ -28,17 +28,23 @@ ctest --test-dir build/native --output-on-failure
 
 - Full Allegrex instruction coverage and PSP-specific extensions.
 - PRX decryption and compression. Retail executables are encrypted with keys that are not published, so commercial content cannot be loaded at all; the loader accepts unencrypted ELF only. This is the reason no retail title runs.
-- PRX relocations, import/export resolution, and module startup.
+- Module startup beyond the first entry call, and export resolution for a module that another module imports from.
 - Colour plus position vertex records mis-align in the GE vertex layout: with a
   8888 colour the stride and offsets land wrong and nothing rasterises. Position,
   texture and normal layouts are correct. Found by the boot harness; not yet fixed.
-- VFPU operations outside the modelled subset (see the VFPU section).
+- VFPU operations outside the modelled subset (see the VFPU section). Every
+  documented opcode in the 0x18/0x19/0x1B/0x1D/0x34/0x3C groups decodes to a
+  named operation and executes; what is left is the arithmetic of the compound
+  xors and the exact rounding of a handful of conversions.
 - PRX decryption. Retail modules are Kirk-encrypted. vR has no keys and will
   not guess them, so encrypted PRX/PBP payloads cannot be loaded; an
   unencrypted PRX or ELF loads through .lib.stub scanning and NID binding.
-- A built-in NID table. Binding needs the NID to service map, which vR takes
-  as a parameter (PspImportBinding) so no Sony hashes are fabricated in-tree.
-  Unbound NIDs still install a stub that lands on an unimplemented service. The register file, vector and matrix arithmetic, conversions and COP2 transfers are implemented; mapping the opcode space onto them is not.
+- Kernel breadth: cross-thread callbacks, sub-interrupt handlers, alarms and
+  VTIMERs, message pipes, the module query, and devctl/ioctl are absent, so a
+  stub bound to one of those returns unsupported and is counted rather than
+  answering with an invented value.
+- Memory-stick device semantics in the VFS: no devctl/ioctl, no
+  mkdir/remove/rename, no free-space or FAT attribute reporting.
 - The media engine (MPEG-4/H.264 decode), audio output, a streaming UMD mount, save data, and networking.
 - Game compatibility: no title has been run end to end.
 
@@ -209,8 +215,9 @@ once per block.
 
 The shared runtime exposes a versioned C ABI for core registration, enumeration,
 and session lifecycle. The PSP core is still not registered as a playable core:
-it lacks VFPU instruction decode, PRX decryption and import resolution, the media
-engine, audio, and UMD mounting. A mock core exercises the registry and session
+it lacks PRX decryption and module startup, the media engine, audio, and UMD
+mounting. The VFPU decodes and executes, and imports resolve by NID against a
+built-in table. A mock core exercises the registry and session
 state machine in host-native tests.
 
 ## Correctness requirements

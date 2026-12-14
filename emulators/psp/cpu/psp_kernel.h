@@ -10,6 +10,7 @@
 #include "../io/psp_vfs.h"
 #include "../memory/psp_memory.h"
 #include "psp_cop0.h"
+#include "psp_syscalls.h"
 #include "psp_errors.h"
 #include "psp_vfpu_decode.h"
 #include "psp_timer.h"
@@ -119,54 +120,6 @@ struct HleResult {
     bool implemented{false};
 };
 
-// vR HLE ABI numbers.
-//
-// These are vR's internal service indices, not Sony syscall numbers. Guest code
-// reaches them through the syscall instruction once the NID import resolver maps
-// real imports onto this table; until then tests and the boot harness call them
-// directly. Keeping them separate means no fabricated Sony constants live here.
-enum VrSyscall : std::uint32_t {
-    kVrSyscallDelayThread = 1,
-    kVrSyscallGetSystemTimeLow = 2,
-    kVrSyscallGetSystemTimeWide = 3,
-    kVrSyscallExitThread = 4,
-    kVrSyscallExitGame = 5,
-    kVrSyscallCreateThread = 6,
-    kVrSyscallStartThread = 7,
-    kVrSyscallDeleteThread = 8,
-    kVrSyscallSleepThread = 9,
-    kVrSyscallGetThreadId = 10,
-    kVrSyscallDisplaySetFrameBuf = 11,
-    kVrSyscallDisplayGetFrameBuf = 12,
-    kVrSyscallCtrlPeekBufferPositive = 13,
-    kVrSyscallIoOpen = 14,
-    kVrSyscallIoClose = 15,
-    kVrSyscallIoRead = 16,
-    kVrSyscallIoWrite = 17,
-    kVrSyscallIoSeek = 18,
-    kVrSyscallAllocMemory = 19,
-    kVrSyscallFreeMemory = 20,
-    kVrSyscallGetFreeMemorySize = 21,
-    kVrSyscallCreateSemaphore = 22,
-    kVrSyscallWaitSemaphore = 23,
-    kVrSyscallSignalSemaphore = 24,
-    kVrSyscallDeleteSemaphore = 25,
-    kVrSyscallCreateMutex = 26,
-    kVrSyscallLockMutex = 27,
-    kVrSyscallUnlockMutex = 28,
-    kVrSyscallDeleteMutex = 29,
-    kVrSyscallCreateEventFlag = 30,
-    kVrSyscallSetEventFlag = 31,
-    kVrSyscallClearEventFlag = 32,
-    kVrSyscallWaitEventFlag = 33,
-    kVrSyscallDeleteEventFlag = 34,
-    kVrSyscallLoadModule = 35,
-    kVrSyscallStartModule = 36,
-    kVrSyscallStopModule = 37,
-    kVrSyscallUnloadModule = 38,
-    kVrSyscallCount = 39
-};
-
 // Kernel state: the emulated clock, COP0, the thread table, the synchronisation
 // objects, the user memory partition, the module registry, the display state and
 // the HLE service table. Graphics and audio remain with the GE; this owns
@@ -268,6 +221,10 @@ private:
     };
 
     [[nodiscard]] std::string read_c_string(std::uint32_t address) const;
+    // Guest-side SceIoStat and SceIoDirent, laid out exactly as the SDK declares
+    // them: an 88-byte status record followed by the 0x120-byte dirent.
+    [[nodiscard]] bool write_io_stat(std::uint32_t address, const VfsStat& status);
+    [[nodiscard]] bool write_io_dirent(std::uint32_t address, const VfsDirEntry& entry);
     void wake_expired_threads();
     void reschedule();
     void switch_to(Thread& thread);

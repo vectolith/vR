@@ -19,6 +19,7 @@ inline constexpr std::int32_t kErrorWaitTimeout = static_cast<std::int32_t>(0x80
 inline constexpr std::int32_t kErrorOutOfMemory = static_cast<std::int32_t>(0x8002FF04u);
 inline constexpr std::int32_t kErrorIo = static_cast<std::int32_t>(0x8002FF05u);
 inline constexpr std::int32_t kErrorInvalidHandle = static_cast<std::int32_t>(0x8002FF06u);
-inline constexpr std::int32_t kErrorPermissionDenied = static_cast<std::int32_t>(0x8002FF07u);
+    inline constexpr std::int32_t kErrorPermissionDenied = static_cast<std::int32_t>(0x8002FF07u);
+    inline constexpr std::int32_t kErrorNotDirectory = static_cast<std::int32_t>(0x8002FF08u);
 
 } // namespace vr::psp

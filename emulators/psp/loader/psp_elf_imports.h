@@ -86,4 +86,14 @@ static constexpr std::uint32_t kUnboundService = 0xFFFFu;
     PspElfModuleResult& result,
     PspImportBindResult& import_result);
 
+    // Loads a module and binds its imports through the built-in NID registry, which
+    // is the path every real guest takes: a NID in the registry runs its HLE service,
+    // and one that is not there installs an unbound stub that faults on call.
+    [[nodiscard]] PspElfLoadStatus load_module_with_default_bindings(
+        std::span<const std::uint8_t> image,
+        PspMemory& memory,
+        const PspElfModuleOptions& options,
+        PspElfModuleResult& result,
+        PspImportBindResult& import_result);
+
 } // namespace vr::psp

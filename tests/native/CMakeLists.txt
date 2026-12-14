@@ -127,6 +127,18 @@ target_compile_options(vr_psp_kernel_tests PRIVATE -Wall -Wextra -Wpedantic)
 
 add_test(NAME vr_psp_kernel_tests COMMAND vr_psp_kernel_tests)
 
+add_executable(vr_psp_io_dir_tests psp_io_dir_tests.cpp)
+target_link_libraries(vr_psp_io_dir_tests PRIVATE vr_psp_cpu vr_psp_memory)
+target_compile_options(vr_psp_io_dir_tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME vr_psp_io_dir_tests COMMAND vr_psp_io_dir_tests)
+
+add_executable(vr_psp_nid_tests psp_nid_tests.cpp)
+target_link_libraries(vr_psp_nid_tests PRIVATE vr_psp_loader)
+target_compile_options(vr_psp_nid_tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME vr_psp_nid_tests COMMAND vr_psp_nid_tests)
+
 add_executable(vr_psp_vfpu_tests psp_vfpu_tests.cpp)
 target_link_libraries(vr_psp_vfpu_tests PRIVATE vr_psp_cpu vr_psp_memory)
 target_compile_options(vr_psp_vfpu_tests PRIVATE -Wall -Wextra -Wpedantic)

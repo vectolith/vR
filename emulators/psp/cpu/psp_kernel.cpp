@@ -1,5 +1,7 @@
 #include "psp_kernel.h"
 
+#include <ctime>
+
 #include <algorithm>
 #include <cstring>
 
@@ -392,6 +394,62 @@ std::string PspKernel::read_c_string(std::uint32_t address) const {
     return text;
 }
 
+namespace {
+
+// ScePspDateTime is six little-endian 16-bit fields plus a 32-bit microsecond.
+void fill_datetime(std::uint8_t* out, std::int64_t unix_seconds) {
+    std::time_t raw = static_cast<std::time_t>(unix_seconds);
+    std::tm fields{};
+    if (gmtime_r(&raw, &fields) == nullptr) std::memset(&fields, 0, sizeof(fields));
+    const std::uint16_t parts[6] = {
+        static_cast<std::uint16_t>(fields.tm_year + 1900),
+        static_cast<std::uint16_t>(fields.tm_mon + 1),
+        static_cast<std::uint16_t>(fields.tm_mday),
+        static_cast<std::uint16_t>(fields.tm_hour),
+        static_cast<std::uint16_t>(fields.tm_min),
+        static_cast<std::uint16_t>(fields.tm_sec),
+    };
+    for (int i = 0; i < 6; ++i) {
+        out[i * 2] = static_cast<std::uint8_t>(parts[i] & 0xFFu);
+        out[i * 2 + 1] = static_cast<std::uint8_t>(parts[i] >> 8);
+    }
+    std::memset(out + 12, 0, 4); // microseconds
+}
+
+} // namespace
+
+bool PspKernel::write_io_stat(std::uint32_t address, const VfsStat& status) {
+    // SceIoStat: st_mode, st_attr, st_size, then ctime/atime/mtime as 16-byte
+    // datetimes and six private words, 88 bytes in total.
+    std::array<std::uint8_t, 88> bytes{};
+    const std::uint32_t mode = status.is_directory ? 0x11FFu : 0x21B6u;
+    const std::uint32_t attr = status.is_directory ? 0x0010u : 0x0020u;
+    bytes[0] = static_cast<std::uint8_t>(mode);
+    bytes[1] = static_cast<std::uint8_t>(mode >> 8);
+    bytes[2] = static_cast<std::uint8_t>(mode >> 16);
+    bytes[3] = static_cast<std::uint8_t>(mode >> 24);
+    bytes[4] = static_cast<std::uint8_t>(attr);
+    bytes[5] = static_cast<std::uint8_t>(attr >> 8);
+    for (int i = 0; i < 8; ++i) bytes[8 + i] = static_cast<std::uint8_t>(status.size >> (i * 8));
+    fill_datetime(bytes.data() + 16, status.created_unix != 0 ? status.created_unix : status.modified_unix);
+    fill_datetime(bytes.data() + 32, status.accessed_unix != 0 ? status.accessed_unix : status.modified_unix);
+    fill_datetime(bytes.data() + 48, status.modified_unix);
+    return write_guest(address, bytes.data(), static_cast<std::uint32_t>(bytes.size()));
+}
+
+bool PspKernel::write_io_dirent(std::uint32_t address, const VfsDirEntry& entry) {
+    if (!write_io_stat(address, VfsStat{entry.is_directory, entry.size, entry.modified_unix,
+                                        entry.modified_unix, entry.modified_unix})) {
+        return false;
+    }
+    // d_name is a 256-byte NUL-terminated field; a name that would not fit is
+    // truncated rather than allowed to run into d_private.
+    std::array<std::uint8_t, 260> tail{};
+    const std::size_t length = entry.name.size() < 255u ? entry.name.size() : 255u;
+    std::memcpy(tail.data(), entry.name.data(), length);
+    return write_guest(address + 88u, tail.data(), static_cast<std::uint32_t>(tail.size()));
+}
+
 bool PspKernel::read_guest(std::uint32_t address, std::uint8_t* buffer, std::uint32_t count) const {
     for (std::uint32_t index = 0; index < count; ++index) {
         std::uint8_t value = 0;
@@ -523,6 +581,29 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
     }
     case kVrSyscallIoSeek:
         return {vfs_.seek(static_cast<std::int32_t>(a0), static_cast<std::int32_t>(a1), a2), true};
+    case kVrSyscallIoDopen: {
+        const std::string path = read_c_string(a0);
+        if (path.empty()) return {kErrorInvalidArgument, true};
+        return {vfs_.dopen(path), true};
+    }
+    case kVrSyscallIoDread: {
+        VfsDirEntry entry{};
+        const std::int32_t got = vfs_.dread(static_cast<std::int32_t>(a0), entry);
+        if (got <= 0) return {got, true};
+        if (!write_io_dirent(a1, entry)) return {kErrorInvalidArgument, true};
+        return {got, true};
+    }
+    case kVrSyscallIoDclose:
+        return {vfs_.dclose(static_cast<std::int32_t>(a0)), true};
+    case kVrSyscallIoGetstat: {
+        const std::string path = read_c_string(a0);
+        if (path.empty()) return {kErrorInvalidArgument, true};
+        VfsStat status{};
+        const std::int32_t got = vfs_.getstat(path, status);
+        if (got < 0) return {got, true};
+        if (!write_io_stat(a1, status)) return {kErrorInvalidArgument, true};
+        return {0, true};
+    }
 
     // ---- memory ------------------------------------------------------------
     case kVrSyscallAllocMemory: {

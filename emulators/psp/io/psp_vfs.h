@@ -17,8 +17,26 @@ enum class VfsOpen : std::uint32_t {
     Append = 16u
 };
 
-// Seek bases, matching the Allegrex io whences.
-enum class VfsWhence : std::uint32_t { Set = 0, Current = 1, End = 2 };
+    // Seek bases, matching the Allegrex io whences.
+    enum class VfsWhence : std::uint32_t { Set = 0, Current = 1, End = 2 };
+
+    // One directory entry, as the HLE layer needs it to build a SceIoDirent.
+    struct VfsDirEntry {
+        std::string name;
+        bool is_directory{false};
+        std::uint64_t size{0};
+        std::int64_t modified_unix{0};
+    };
+
+    // Result of a stat call. Mode bits are the HLE layer's own; it maps them onto
+    // the SceIoStat attribute words.
+    struct VfsStat {
+        bool is_directory{false};
+        std::uint64_t size{0};
+        std::int64_t modified_unix{0};
+        std::int64_t accessed_unix{0};
+        std::int64_t created_unix{0};
+    };
 
 // A host-directory-backed virtual file system. Guest paths are relative to a
 // mounted root; nothing above the root is reachable, and a path with a ".."
@@ -42,7 +60,17 @@ public:
     [[nodiscard]] std::int32_t read(std::int32_t handle, std::uint8_t* buffer, std::uint32_t count);
     [[nodiscard]] std::int32_t write(std::int32_t handle, const std::uint8_t* buffer, std::uint32_t count);
     [[nodiscard]] std::int32_t seek(std::int32_t handle, std::int32_t offset, std::uint32_t whence);
-    [[nodiscard]] std::int32_t size(std::int32_t handle);
+        [[nodiscard]] std::int32_t size(std::int32_t handle);
+
+        // Directory handles share the id space with files, so a guest fd is unique
+        // whichever call produced it.
+        [[nodiscard]] std::int32_t dopen(const std::string& guest_path);
+        // Returns 1 and fills the entry, 0 at the end of the directory, or a
+        // negative error code.
+        [[nodiscard]] std::int32_t dread(std::int32_t handle, VfsDirEntry& entry);
+        [[nodiscard]] std::int32_t dclose(std::int32_t handle);
+
+        [[nodiscard]] std::int32_t getstat(const std::string& guest_path, VfsStat& status);
 
     [[nodiscard]] std::size_t open_handle_count() const noexcept { return handles_.size(); }
 
@@ -54,12 +82,20 @@ private:
         std::int64_t size{0};
     };
 
-    [[nodiscard]] Handle* find(std::int32_t id);
+        struct DirHandle {
+            std::int32_t id{0};
+            std::vector<VfsDirEntry> entries{};
+            std::size_t cursor{0};
+        };
+
+        [[nodiscard]] Handle* find(std::int32_t id);
+        [[nodiscard]] DirHandle* find_dir(std::int32_t id);
     [[nodiscard]] const Handle* find(std::int32_t id) const;
-    [[nodiscard]] bool resolve(const std::string& guest_path, std::string& host_path) const;
+        [[nodiscard]] bool resolve(const std::string& guest_path, std::string& host_path) const;
 
     std::string root_{};
-    std::vector<Handle> handles_{};
+        std::vector<Handle> handles_{};
+        std::vector<DirHandle> directories_{};
     std::int32_t next_id_{1};
 };
 
