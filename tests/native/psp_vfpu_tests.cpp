@@ -345,10 +345,10 @@ int main() {
     expect(executor.execute(*wbn2, 0x104Cu), "vwbn executes a rescale");
     expect((vfpu.bits(0) & 0x7F800000u) == 0x40000000u, "vwbn writes the requested exponent");
 
-    // Nothing in this group falls through to the unimplemented path, apart from
-    // the prefixed vrot checked above.
-    expect(executor.unimplemented_count() == unimplemented_before + 1,
-           "the new operations are modelled; only the refused prefixed vrot counts");
+    // Every instruction in this group now executes, prefixed vrot included, so
+    // nothing is allowed to fall through to the unimplemented path.
+    expect(executor.unimplemented_count() == unimplemented_before,
+           "the new operations are modelled, including prefixed vrot");
 
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";

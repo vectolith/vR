@@ -270,7 +270,8 @@ int main() {
 
         // The guest-side wrappers reach the same calls.
         constexpr std::uint32_t kPath = PspMemory::kRamBase + 0x9100u;
-        memory.write_bytes(kPath, reinterpret_cast<const std::uint8_t*>("/guest_dir\0"), 11);
+        expect(memory.write_bytes(kPath, reinterpret_cast<const std::uint8_t*>("/guest_dir\0"), 11),
+               "the guest path string lands in memory");
         expect(kernel.syscall(kVrSyscallIoMkdir, {kPath, 0, 0, 0}).value == 0, "IoMkdir reaches the VFS");
         expect(kernel.syscall(kVrSyscallIoRmdir, {kPath, 0, 0, 0}).value == 0, "IoRmdir reaches the VFS");
     }
