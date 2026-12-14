@@ -84,6 +84,7 @@ int main() {
     constexpr std::uint32_t slot_main = 0x08805100u;
     constexpr std::uint32_t slot_worker = 0x08805200u;
     constexpr std::uint32_t slot_prefix = 0x08805300u;
+    constexpr std::uint32_t slot_one = 0x08805400u;
 
     // An empty thread name, so the kernel allocates the table entry itself.
     expect(memory.write_u8(name_slot, 0u), "write empty thread name");
@@ -114,6 +115,9 @@ int main() {
     const std::vector<std::uint32_t> worker_program = {
         vcst_q(0, 2),           // S0 = 2.0 in the worker
         vone_q(4),              // S4 = 1.0
+        lui(10, slot_one),      // capture S4 straight after vone
+        ori(10, 10, slot_one),
+        sv_q(4, 10, 0),
         vmov_q(8, 4),           // S8 = S4, unless a leaked prefix negates lane 0
         lui(8, slot_worker),
         ori(8, 8, slot_worker),
@@ -148,9 +152,11 @@ int main() {
     std::uint32_t main_bits = 0;
     std::uint32_t worker_bits = 0;
     std::uint32_t prefix_bits = 0;
+    std::uint32_t one_bits = 0;
     expect(cpu.read_u32(slot_main, main_bits), "read the main slot");
     expect(cpu.read_u32(slot_worker, worker_bits), "read the worker slot");
     expect(cpu.read_u32(slot_prefix, prefix_bits), "read the prefix slot");
+    expect(cpu.read_u32(slot_one, one_bits), "read the one slot");
 
     std::printf("slots: main=%08x worker=%08x prefix=%08x threads=%zu\n", main_bits, worker_bits,
                 prefix_bits, static_cast<std::size_t>(kernel.thread_count()));
@@ -159,6 +165,7 @@ int main() {
     const std::uint32_t two = 0x40000000u;
     expect(worker_bits == two, "the worker saw its own S0 of 2.0");
     expect(main_bits == one, "the main thread's S0 survived the switch as 1.0");
+    expect(one_bits == one, "vone wrote 1.0 in the worker");
     expect(prefix_bits == one, "the main thread's pending prefix did not reach the worker");
 
     if (failures == 0) {
