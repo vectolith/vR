@@ -155,6 +155,44 @@ bool MipsCpu::fetch(std::uint32_t address, std::uint32_t& instruction) const {
     return read_u32(address, instruction);
 }
 
+bool MipsCpu::service_guest_calls() {
+    if (kernel_ == nullptr) return false;
+
+    // A handler returns through the sentinel: restore what the call interrupted.
+    if (pc_ == kGuestCallReturn) {
+        CallFrame frame{};
+        if (!kernel_->pop_call_frame(frame)) {
+            fault_ = CpuFault::InstructionOutOfRange;
+            return true;
+        }
+        for (std::uint32_t index = 0; index < 32u; ++index) registers_[index] = frame.gpr[index];
+        pc_ = frame.pc;
+        next_pc_ = frame.next_pc;
+        in_delay_slot_ = false;
+        branch_scheduled_ = false;
+        return true;
+    }
+
+    // A call may only start on a real instruction boundary: a pending branch delay
+    // slot belongs to the code that was interrupted.
+    if (in_delay_slot_ || !kernel_->has_pending_call()) return false;
+    GuestCall call{};
+    if (!kernel_->pop_pending_call(call)) return false;
+
+    std::array<std::uint32_t, 32> gpr{};
+    for (std::uint32_t index = 0; index < 32u; ++index) gpr[index] = registers_[index];
+    kernel_->push_call_frame(gpr, pc_, next_pc_);
+
+    registers_[4] = call.a0;
+    registers_[5] = call.a1;
+    registers_[6] = call.a2;
+    registers_[31] = kGuestCallReturn;
+    pc_ = call.function;
+    next_pc_ = call.function + 4u;
+    branch_scheduled_ = false;
+    return true;
+}
+
 void MipsCpu::branch_to(std::uint32_t target, bool executing_delay_slot) {
     if (executing_delay_slot) {
         fault_ = CpuFault::ControlTransferInDelaySlot;
@@ -166,6 +204,10 @@ void MipsCpu::branch_to(std::uint32_t target, bool executing_delay_slot) {
 
 CpuFault MipsCpu::step() {
     if (fault_ != CpuFault::None) return fault_;
+
+    // A queued callback or alarm handler is entered before the next fetch, so it runs
+    // between instructions and never in the middle of a branch delay slot.
+    if (kernel_ != nullptr && service_guest_calls()) return CpuFault::None;
 
     // Interrupts are sampled at the instruction boundary, before the next fetch.
     if (kernel_ != nullptr && cop0_.interrupts_enabled()) {

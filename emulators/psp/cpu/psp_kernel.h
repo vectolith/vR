@@ -33,7 +33,9 @@ enum class WaitKind : std::uint8_t {
     Sleep,
     Semaphore,
     Mutex,
-    EventFlag
+    EventFlag,
+    MsgPipeSend,
+    MsgPipeReceive
 };
 
     // A guest thread context: 32 GPRs, HI/LO, and the whole VFPU file with its
@@ -105,6 +107,63 @@ struct EventFlag {
     std::vector<EventWaiter> waiters{};
 };
 
+// One blocked pipe transfer. The buffer address and length belong to the wait, so a
+// thread that blocks waiting for room is completed by whoever frees the room.
+struct PipeWaiter {
+    std::uint32_t uid{0};
+    std::uint32_t address{0};
+    std::uint32_t size{0};
+};
+
+// A message pipe: a byte-budgeted FIFO of whole messages. A send smaller than the
+// free budget is accepted whole or not at all, and a receive delivers one message
+// at a time, which is what the device does.
+struct MsgPipe {
+    std::uint32_t uid{0};
+    std::string name;
+    std::uint32_t capacity{0};
+    std::uint32_t used{0};
+    std::vector<std::vector<std::uint8_t>> messages{};
+    std::vector<PipeWaiter> senders{};
+    std::vector<PipeWaiter> receivers{};
+};
+
+// A guest function the kernel has to run on the current thread: a callback, or an
+// alarm handler. vR queues it and the CPU enters it at the next instruction
+// boundary, because a handler cannot run from inside a syscall.
+struct GuestCall {
+    std::uint32_t function{0};
+    std::uint32_t a0{0};
+    std::uint32_t a1{0};
+    std::uint32_t a2{0};
+};
+
+// The interrupted state a guest call returns to.
+struct CallFrame {
+    std::array<std::uint32_t, 32> gpr{};
+    std::uint32_t pc{0};
+    std::uint32_t next_pc{0};
+};
+
+// A guest callback registered with sceKernelCreateCallback. The argument passed at
+// notify time is what the handler receives, which is how most SDK code carries
+// its own context.
+struct Callback {
+    std::uint32_t uid{0};
+    std::string name;
+    std::uint32_t function{0};
+    std::uint32_t argument{0};
+};
+
+// A one-shot alarm: the handler runs once the clock passes the requested moment.
+struct Alarm {
+    std::uint32_t uid{0};
+    std::uint32_t handler{0};
+    std::uint32_t argument{0};
+    std::uint64_t due_us{0};
+    bool cancelled{false};
+};
+
 struct LoadedModule {
     std::uint32_t uid{0};
     std::string name;
@@ -170,6 +229,27 @@ public:
     [[nodiscard]] const std::vector<Semaphore>& semaphores() const noexcept { return semaphores_; }
     [[nodiscard]] const std::vector<Mutex>& mutexes() const noexcept { return mutexes_; }
     [[nodiscard]] const std::vector<EventFlag>& event_flags() const noexcept { return event_flags_; }
+    [[nodiscard]] std::uint32_t create_msg_pipe(const std::string& name, std::uint32_t capacity);
+    [[nodiscard]] bool delete_msg_pipe(std::uint32_t uid);
+    [[nodiscard]] const std::vector<MsgPipe>& msg_pipes() const noexcept { return msg_pipes_; }
+    [[nodiscard]] std::uint32_t create_callback(const std::string& name, std::uint32_t function,
+                                               std::uint32_t argument);
+    bool delete_callback(std::uint32_t uid);
+    [[nodiscard]] std::uint32_t set_alarm(std::uint64_t clock_us, std::uint32_t handler,
+                                          std::uint32_t argument);
+    bool cancel_alarm(std::uint32_t uid);
+    [[nodiscard]] const std::vector<Callback>& callbacks() const noexcept { return callbacks_; }
+    [[nodiscard]] const std::vector<Alarm>& alarms() const noexcept { return alarms_; }
+
+    // Guest-call hand-off. The CPU asks for work at each instruction boundary, and
+    // saves the interrupted registers on the kernel's frame stack so the call can
+    // return into the code that was running.
+    [[nodiscard]] bool has_pending_call() const noexcept { return !pending_calls_.empty(); }
+    void queue_call(std::uint32_t function, std::uint32_t a0, std::uint32_t a1, std::uint32_t a2);
+    bool pop_pending_call(GuestCall& call);
+    void push_call_frame(const std::array<std::uint32_t, 32>& gpr, std::uint32_t pc, std::uint32_t next_pc);
+    bool pop_call_frame(CallFrame& frame);
+    [[nodiscard]] std::size_t pending_call_count() const noexcept { return pending_calls_.size(); }
 
     // User memory partition. First-fit over a free list with a 16-byte minimum
     // alignment; the address returned is the guest pointer.
@@ -226,6 +306,7 @@ private:
     [[nodiscard]] bool write_io_stat(std::uint32_t address, const VfsStat& status);
     [[nodiscard]] bool write_io_dirent(std::uint32_t address, const VfsDirEntry& entry);
     void wake_expired_threads();
+    void fire_due_alarms();
     void reschedule();
     void switch_to(Thread& thread);
     void preempt();
@@ -237,6 +318,14 @@ private:
     [[nodiscard]] Semaphore* find_semaphore(std::uint32_t uid);
     [[nodiscard]] Mutex* find_mutex(std::uint32_t uid);
     [[nodiscard]] EventFlag* find_event_flag(std::uint32_t uid);
+    [[nodiscard]] MsgPipe* find_msg_pipe(std::uint32_t uid);
+    [[nodiscard]] Callback* find_callback(std::uint32_t uid);
+    // Moves bytes between the guest and a pipe, then completes whichever transfers
+    // the change of free space made possible.
+    [[nodiscard]] std::int32_t pipe_send(std::uint32_t uid, std::uint32_t address, std::uint32_t size, bool block);
+    [[nodiscard]] std::int32_t pipe_receive(std::uint32_t uid, std::uint32_t address, std::uint32_t size, bool block);
+    void pipe_service_receivers(MsgPipe& pipe);
+    void pipe_service_senders(MsgPipe& pipe);
     [[nodiscard]] LoadedModule* find_module(std::uint32_t uid);
 
     PspMemory& memory_;
@@ -249,6 +338,11 @@ private:
     std::vector<Semaphore> semaphores_{};
     std::vector<Mutex> mutexes_{};
     std::vector<EventFlag> event_flags_{};
+    std::vector<MsgPipe> msg_pipes_{};
+    std::vector<Callback> callbacks_{};
+    std::vector<Alarm> alarms_{};
+    std::vector<GuestCall> pending_calls_{};
+    std::vector<CallFrame> call_frames_{};
     std::vector<LoadedModule> modules_{};
     std::vector<HeapBlock> blocks_{};
     std::uint32_t heap_base_{0};

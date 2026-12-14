@@ -29,8 +29,13 @@ enum class CpuFault : std::uint8_t {
     UnsupportedCoprocessor
 };
 
-class MipsCpu {
-public:
+    class MipsCpu {
+    public:
+        // vR's own return address for a kernel-initiated guest call. It is not a Sony
+        // constant: a handler returns here and the CPU restores the interrupted state,
+        // which is why the address sits at the top of the user partition.
+        static constexpr std::uint32_t kGuestCallReturn = 0x03FFFFF0u;
+
     explicit MipsCpu(std::size_t memory_size = 2 * 1024 * 1024);
     explicit MipsCpu(PspMemory& memory);
 
@@ -66,7 +71,10 @@ public:
 private:
     [[nodiscard]] bool fetch(std::uint32_t address, std::uint32_t& instruction) const;
     [[nodiscard]] bool valid_range(std::uint32_t address, std::size_t width) const;
-    void branch_to(std::uint32_t target, bool executing_delay_slot);
+        void branch_to(std::uint32_t target, bool executing_delay_slot);
+        // Enters a queued callback or alarm handler, or returns from one. Returns true
+        // when it consumed the step.
+        bool service_guest_calls();
 
     std::vector<std::uint8_t> memory_;
     PspMemory* bus_{nullptr};

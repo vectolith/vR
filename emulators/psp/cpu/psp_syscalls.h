@@ -53,7 +53,16 @@ enum VrSyscall : std::uint32_t {
     kVrSyscallIoDread = 40,
     kVrSyscallIoDclose = 41,
     kVrSyscallIoGetstat = 42,
-    kVrSyscallCount = 43
+    kVrSyscallCreateMsgPipe = 43,
+    kVrSyscallSendMsgPipe = 44,
+    kVrSyscallReceiveMsgPipe = 45,
+    kVrSyscallDeleteMsgPipe = 46,
+    kVrSyscallCreateCallback = 47,
+    kVrSyscallNotifyCallback = 48,
+    kVrSyscallDeleteCallback = 49,
+    kVrSyscallSetAlarm = 50,
+    kVrSyscallCancelAlarm = 51,
+    kVrSyscallCount = 52
 };
 
 } // namespace vr::psp

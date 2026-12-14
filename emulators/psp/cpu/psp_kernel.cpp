@@ -41,8 +41,9 @@ void PspKernel::reset() {
 
 std::uint32_t PspKernel::advance(std::uint64_t microseconds) {
     const std::uint32_t fired = timer_.advance(microseconds);
-    cop0_.set_pending_mask(cop0_.pending_mask() | fired);
-    wake_expired_threads();
+        cop0_.set_pending_mask(cop0_.pending_mask() | fired);
+        fire_due_alarms();
+        wake_expired_threads();
     // A timeout is a scheduling point: if the thread that was running is gone,
     // pick up whatever the clock just released; otherwise only preempt for a
     // strictly better priority.
@@ -269,6 +270,138 @@ EventFlag* PspKernel::find_event_flag(std::uint32_t uid) {
     return nullptr;
 }
 
+    // ---- message pipes --------------------------------------------------------
+
+    std::uint32_t PspKernel::create_msg_pipe(const std::string& name, std::uint32_t capacity) {
+        if (capacity == 0) return 0;
+        MsgPipe pipe{};
+        pipe.uid = next_uid_++;
+        pipe.name = name;
+        pipe.capacity = capacity;
+        msg_pipes_.push_back(pipe);
+        return msg_pipes_.back().uid;
+    }
+
+    MsgPipe* PspKernel::find_msg_pipe(std::uint32_t uid) {
+        for (auto& pipe : msg_pipes_) {
+            if (pipe.uid == uid) return &pipe;
+        }
+        return nullptr;
+    }
+
+    bool PspKernel::delete_msg_pipe(std::uint32_t uid) {
+        MsgPipe* pipe = find_msg_pipe(uid);
+        if (pipe == nullptr) return false;
+        // A thread blocked on a pipe that disappears wakes with not-found rather
+        // than sleeping forever on an object that no longer exists.
+        for (const PipeWaiter& waiter : pipe->senders) {
+            if (Thread* thread = find_thread(waiter.uid); thread != nullptr) {
+                thread->context.gpr[2] = static_cast<std::uint32_t>(kErrorNotFound);
+                make_ready(*thread);
+            }
+        }
+        for (const PipeWaiter& waiter : pipe->receivers) {
+            if (Thread* thread = find_thread(waiter.uid); thread != nullptr) {
+                thread->context.gpr[2] = static_cast<std::uint32_t>(kErrorNotFound);
+                make_ready(*thread);
+            }
+        }
+        msg_pipes_.erase(std::remove_if(msg_pipes_.begin(), msg_pipes_.end(),
+                                        [uid](const MsgPipe& entry) { return entry.uid == uid; }),
+                         msg_pipes_.end());
+        return true;
+    }
+
+    std::int32_t PspKernel::pipe_send(std::uint32_t uid, std::uint32_t address, std::uint32_t size, bool block) {
+        MsgPipe* pipe = find_msg_pipe(uid);
+        if (pipe == nullptr) return kErrorNotFound;
+        if (size == 0 || size > pipe->capacity) return kErrorInvalidArgument;
+
+        if (pipe->used + size > pipe->capacity) {
+            if (!block) return kErrorWouldBlock;
+            pipe->senders.push_back(PipeWaiter{current_, address, size});
+            block_current(WaitKind::MsgPipeSend, uid, 0);
+            return 0;
+        }
+
+        std::vector<std::uint8_t> message(size);
+        if (!read_guest(address, message.data(), size)) return kErrorInvalidArgument;
+        pipe->messages.push_back(std::move(message));
+        pipe->used += size;
+        pipe_service_receivers(*pipe);
+        return 0;
+    }
+
+    std::int32_t PspKernel::pipe_receive(std::uint32_t uid, std::uint32_t address, std::uint32_t size, bool block) {
+        MsgPipe* pipe = find_msg_pipe(uid);
+        if (pipe == nullptr) return kErrorNotFound;
+        if (size == 0) return kErrorInvalidArgument;
+
+        if (pipe->messages.empty()) {
+            if (!block) return kErrorWouldBlock;
+            pipe->receivers.push_back(PipeWaiter{current_, address, size});
+            block_current(WaitKind::MsgPipeReceive, uid, 0);
+            return 0;
+        }
+
+        const std::vector<std::uint8_t>& message = pipe->messages.front();
+        if (message.size() > size) return kErrorInvalidArgument;
+        if (!write_guest(address, message.data(), static_cast<std::uint32_t>(message.size()))) {
+            return kErrorInvalidArgument;
+        }
+        const std::int32_t delivered = static_cast<std::int32_t>(message.size());
+        pipe->used -= static_cast<std::uint32_t>(message.size());
+        pipe->messages.erase(pipe->messages.begin());
+        pipe_service_senders(*pipe);
+        return delivered;
+    }
+
+    void PspKernel::pipe_service_receivers(MsgPipe& pipe) {
+        while (!pipe.messages.empty() && !pipe.receivers.empty()) {
+            const PipeWaiter waiter = pipe.receivers.front();
+            const std::vector<std::uint8_t>& message = pipe.messages.front();
+            // A waiting receiver whose buffer cannot hold the message is completed
+            // with an error rather than being left blocked on data it can never take.
+            const bool fits = message.size() <= waiter.size;
+            const bool stored = fits && write_guest(waiter.address, message.data(),
+                                                    static_cast<std::uint32_t>(message.size()));
+            pipe.receivers.erase(pipe.receivers.begin());
+            if (Thread* thread = find_thread(waiter.uid); thread != nullptr) {
+                thread->context.gpr[2] = !fits ? static_cast<std::uint32_t>(kErrorInvalidArgument)
+                                               : (stored ? static_cast<std::uint32_t>(message.size())
+                                                         : static_cast<std::uint32_t>(kErrorInvalidArgument));
+                make_ready(*thread);
+            }
+            if (!fits) continue;
+            pipe.used -= static_cast<std::uint32_t>(message.size());
+            pipe.messages.erase(pipe.messages.begin());
+        }
+    }
+
+    void PspKernel::pipe_service_senders(MsgPipe& pipe) {
+        while (!pipe.senders.empty()) {
+            const PipeWaiter waiter = pipe.senders.front();
+            if (pipe.used + waiter.size > pipe.capacity) return;
+            std::vector<std::uint8_t> message(waiter.size);
+            const bool readable = read_guest(waiter.address, message.data(), waiter.size);
+            pipe.senders.erase(pipe.senders.begin());
+            if (!readable) {
+                if (Thread* thread = find_thread(waiter.uid); thread != nullptr) {
+                    thread->context.gpr[2] = static_cast<std::uint32_t>(kErrorInvalidArgument);
+                    make_ready(*thread);
+                }
+                continue;
+            }
+            pipe.messages.push_back(std::move(message));
+            pipe.used += waiter.size;
+            if (Thread* thread = find_thread(waiter.uid); thread != nullptr) {
+                thread->context.gpr[2] = 0u;
+                make_ready(*thread);
+            }
+        }
+    }
+
+
 LoadedModule* PspKernel::find_module(std::uint32_t uid) {
     for (auto& module : modules_) {
         if (module.uid == uid) return &module;
@@ -276,7 +409,106 @@ LoadedModule* PspKernel::find_module(std::uint32_t uid) {
     return nullptr;
 }
 
-// ---- memory partition ------------------------------------------------------
+
+    // ---- guest calls, callbacks and alarms ------------------------------------
+
+    std::uint32_t PspKernel::create_callback(const std::string& name, std::uint32_t function,
+                                            std::uint32_t argument) {
+        if (function == 0u) return 0;
+        Callback callback{};
+        callback.uid = next_uid_++;
+        callback.name = name;
+        callback.function = function;
+        callback.argument = argument;
+        callbacks_.push_back(callback);
+        return callbacks_.back().uid;
+    }
+
+    Callback* PspKernel::find_callback(std::uint32_t uid) {
+        for (auto& callback : callbacks_) {
+            if (callback.uid == uid) return &callback;
+        }
+        return nullptr;
+    }
+
+    bool PspKernel::delete_callback(std::uint32_t uid) {
+        const auto it = std::remove_if(callbacks_.begin(), callbacks_.end(),
+                                       [uid](const Callback& entry) { return entry.uid == uid; });
+        if (it == callbacks_.end()) return false;
+        callbacks_.erase(it, callbacks_.end());
+        return true;
+    }
+
+    std::uint32_t PspKernel::set_alarm(std::uint64_t clock_us, std::uint32_t handler,
+                                       std::uint32_t argument) {
+        if (handler == 0u) return 0;
+        Alarm alarm{};
+        alarm.uid = next_uid_++;
+        alarm.handler = handler;
+        alarm.argument = argument;
+        alarm.due_us = clock_us;
+        alarms_.push_back(alarm);
+        return alarms_.back().uid;
+    }
+
+    bool PspKernel::cancel_alarm(std::uint32_t uid) {
+        for (auto& alarm : alarms_) {
+            if (alarm.uid != uid) continue;
+            alarms_.erase(std::remove_if(alarms_.begin(), alarms_.end(),
+                                         [uid](const Alarm& entry) { return entry.uid == uid; }),
+                          alarms_.end());
+            return true;
+        }
+        return false;
+    }
+
+    void PspKernel::queue_call(std::uint32_t function, std::uint32_t a0, std::uint32_t a1, std::uint32_t a2) {
+        if (function == 0u) return;
+        pending_calls_.push_back(GuestCall{function, a0, a1, a2});
+    }
+
+    bool PspKernel::pop_pending_call(GuestCall& call) {
+        if (pending_calls_.empty()) return false;
+        call = pending_calls_.front();
+        pending_calls_.erase(pending_calls_.begin());
+        return true;
+    }
+
+    void PspKernel::push_call_frame(const std::array<std::uint32_t, 32>& gpr, std::uint32_t pc,
+                                    std::uint32_t next_pc) {
+        CallFrame frame{};
+        frame.gpr = gpr;
+        frame.pc = pc;
+        frame.next_pc = next_pc;
+        call_frames_.push_back(frame);
+    }
+
+    bool PspKernel::pop_call_frame(CallFrame& frame) {
+        if (call_frames_.empty()) return false;
+        frame = call_frames_.back();
+        call_frames_.pop_back();
+        return true;
+    }
+
+    void PspKernel::fire_due_alarms() {
+        const std::uint64_t now = timer_.counter_wide();
+        std::vector<Alarm> due;
+        for (auto it = alarms_.begin(); it != alarms_.end();) {
+            if (it->due_us > now) {
+                ++it;
+                continue;
+            }
+            due.push_back(*it);
+            it = alarms_.erase(it);
+        }
+        // An alarm handler is queued, not called: the CPU enters it at the next
+        // instruction boundary with a return frame, exactly like a callback.
+        for (const Alarm& alarm : due) {
+            queue_call(alarm.handler, alarm.argument, 0u, 0u);
+        }
+    }
+
+    // ---- memory partition ------------------------------------------------------
 
 void PspKernel::set_heap_region(std::uint32_t base, std::uint32_t size) {
     heap_base_ = base;
@@ -772,7 +1004,48 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
         return {0, true};
     }
 
-    // ---- modules -----------------------------------------------------------
+
+        // ---- message pipes -----------------------------------------------------
+        case kVrSyscallCreateMsgPipe: {
+            const std::uint32_t uid = create_msg_pipe(read_c_string(a0), a1);
+            return {uid == 0 ? kErrorInvalidArgument : static_cast<std::int32_t>(uid), true};
+        }
+        case kVrSyscallSendMsgPipe: {
+            // Blocking unless the caller asks for a poll, which is the only distinction
+            // vR models; the priority field of the real call has no meaning here.
+            const bool poll = (a3 & 1u) != 0u;
+            return {pipe_send(a0, a1, a2, !poll), true};
+        }
+        case kVrSyscallReceiveMsgPipe: {
+            const bool poll = (a3 & 1u) != 0u;
+            return {pipe_receive(a0, a1, a2, !poll), true};
+        }
+        case kVrSyscallDeleteMsgPipe:
+            return {delete_msg_pipe(a0) ? 0 : kErrorNotFound, true};
+
+
+        case kVrSyscallCreateCallback: {
+            const std::uint32_t uid = create_callback(read_c_string(a0), a1, a2);
+            return {uid == 0 ? kErrorInvalidArgument : static_cast<std::int32_t>(uid), true};
+        }
+        case kVrSyscallNotifyCallback: {
+            Callback* callback = find_callback(a0);
+            if (callback == nullptr) return {kErrorNotFound, true};
+            // The notify argument overrides the creation argument, which is how SDK
+            // code passes the event that fired.
+            queue_call(callback->function, a1 != 0u ? a1 : callback->argument, 0u, 0u);
+            return {0, true};
+        }
+        case kVrSyscallDeleteCallback:
+            return {delete_callback(a0) ? 0 : kErrorNotFound, true};
+        case kVrSyscallSetAlarm: {
+            const std::uint32_t uid = set_alarm(static_cast<std::uint64_t>(a0) + timer_.counter_wide(), a1, a2);
+            return {uid == 0 ? kErrorInvalidArgument : static_cast<std::int32_t>(uid), true};
+        }
+        case kVrSyscallCancelAlarm:
+            return {cancel_alarm(a0) ? 0 : kErrorNotFound, true};
+
+        // ---- modules -----------------------------------------------------------
     case kVrSyscallLoadModule: {
         // The image is mapped by the loader; this records its lifecycle. a0 is the
         // name, a1 the entry point, a2 the module GP.

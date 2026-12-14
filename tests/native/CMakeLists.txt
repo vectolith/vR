@@ -177,6 +177,14 @@ target_compile_features(vr_psp_kernel_sync_tests PRIVATE cxx_std_20)
 target_compile_options(vr_psp_kernel_sync_tests PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME vr_psp_kernel_sync_tests COMMAND vr_psp_kernel_sync_tests)
 
+add_executable(vr_psp_kernel_pipe_callback_tests
+    psp_kernel_pipe_callback_tests.cpp
+)
+target_link_libraries(vr_psp_kernel_pipe_callback_tests PRIVATE vr_psp_cpu)
+target_compile_features(vr_psp_kernel_pipe_callback_tests PRIVATE cxx_std_20)
+target_compile_options(vr_psp_kernel_pipe_callback_tests PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME vr_psp_kernel_pipe_callback_tests COMMAND vr_psp_kernel_pipe_callback_tests)
+
 add_executable(vr_psp_acceptance_tests
     psp_acceptance_tests.cpp
 )

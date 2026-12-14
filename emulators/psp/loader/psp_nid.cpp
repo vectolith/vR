@@ -135,6 +135,17 @@ constexpr PspNidEntry kRegistry[] = {
     {"ThreadManForUser", "sceKernelClearEventFlag", kVrSyscallClearEventFlag},
     {"ThreadManForUser", "sceKernelWaitEventFlag", kVrSyscallWaitEventFlag},
 
+    // ThreadManForUser: message pipes, callbacks and alarms.
+    {"ThreadManForUser", "sceKernelCreateMsgPipe", kVrSyscallCreateMsgPipe},
+    {"ThreadManForUser", "sceKernelSendMsgPipe", kVrSyscallSendMsgPipe},
+    {"ThreadManForUser", "sceKernelReceiveMsgPipe", kVrSyscallReceiveMsgPipe},
+    {"ThreadManForUser", "sceKernelDeleteMsgPipe", kVrSyscallDeleteMsgPipe},
+    {"ThreadManForUser", "sceKernelCreateCallback", kVrSyscallCreateCallback},
+    {"ThreadManForUser", "sceKernelNotifyCallback", kVrSyscallNotifyCallback},
+    {"ThreadManForUser", "sceKernelDeleteCallback", kVrSyscallDeleteCallback},
+    {"ThreadManForUser", "sceKernelSetAlarm", kVrSyscallSetAlarm},
+    {"ThreadManForUser", "sceKernelCancelAlarm", kVrSyscallCancelAlarm},
+
     // IoFileMgrForUser: files and directories.
     {"IoFileMgrForUser", "sceIoOpen", kVrSyscallIoOpen},
     {"IoFileMgrForUser", "sceIoClose", kVrSyscallIoClose},
