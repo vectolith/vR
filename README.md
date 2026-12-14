@@ -20,7 +20,7 @@ vR is a unified emulation console application. The Android application foundatio
 - CSO/CISO compressed disc images, decompressed on demand through the same block-source interface as ISO and PBP.
 - Allegrex privileged core: COP0 Status/Cause/EPC/BadVAddr/Count, exception delivery to the general vector, ERET, and a 64 KiB vector page the kernel can install a handler into.
 - Interrupt controller and SYS_TIMER with the four alarm timers, raising and clearing interrupt lines at instruction boundaries.
-- HLE kernel services: thread create/start/delete/exit/delay/sleep with priority scheduling, system time, display frame-buffer get/set, controller polling, and file I/O entry points that report unsupported operations instead of returning invented data.
+- HLE kernel services: thread create/start/delete/exit/delay/sleep with priority scheduling and real context switching between guest threads, semaphores, mutexes and event flags with timeouts, a first-fit user memory partition, a module load/start/stop/unload registry, system time, display frame-buffer get/set, controller polling, and a host-directory-backed virtual file system (open/close/read/write/seek/size) with path containment.
 - VFPU register file and arithmetic core: the full 0x18/0x19/0x1B/0x1D arithmetic groups, the 0x34 conversion/sort/transform group (including vsbn, vwbn, vsbz, vlgb, vsrt1-4, vbfy1/2, vocp/vsocp, vsgn, vfad, vavg, vf2h/vh2f, the vc2i/vs2i/vi2c families and the vrnd random generators), the 0x3C matrix group (vmmul, vmscl, vmmov, vmidt/vmzero/vmone, vcrsp.t, vqmul.q and vrot), prefixes, constants, and MTV/MFV-style word transfers through COP2.
 - Raw ELF32 MIPS homebrew executables can be loaded from an ISO9660 path into PSP memory; this does not add a production core or encrypted PRX support.
 - Random-access block-source storage layer with memory- and file-backed adapters; the ISO9660 reader streams sectors on demand instead of requiring a fully resident image.
@@ -30,7 +30,7 @@ vR is a unified emulation console application. The Android application foundatio
 
 The PSP implementation is still not a playable emulator and is not registered as a production core, but the pieces it was missing are now largely present as tested subsystems.
 
-Working and covered by host-native tests: the Allegrex integer interpreter, the memory bus (32 MiB RAM, 2 MiB VRAM, 16 KiB scratchpad, KSEG aliases, and the exception vector page), ELF32 loading with BSS initialization, ISO9660/PBP/PARAM.SFO parsing, CSO decompression, the full graphics engine, COP0 exceptions and ERET, interrupts with the timers and IntC, the HLE kernel service table with a thread scheduler, and the VFPU register file and arithmetic core.
+Working and covered by host-native tests: the Allegrex integer interpreter, the memory bus (32 MiB RAM, 2 MiB VRAM, 16 KiB scratchpad, KSEG aliases, and the exception vector page), ELF32 loading with BSS initialization, ISO9660/PBP/PARAM.SFO parsing, CSO decompression, the full graphics engine, COP0 exceptions and ERET, interrupts with the timers and IntC, the HLE kernel service table with a thread scheduler, synchronisation objects, the memory partition, the module registry and the virtual file system, and the VFPU register file and arithmetic core.
 
 Still missing, and what keeps titles from running:
 

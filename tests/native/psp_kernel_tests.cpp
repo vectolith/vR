@@ -131,7 +131,11 @@ int main() {
         expect(delay.implemented && delay.value == 0, "delay thread implemented");
         expect(kernel.find_thread(second)->state == vr::psp::ThreadState::Waiting, "delayed thread waits");
         kernel.advance(6000);
-        expect(kernel.find_thread(second)->state == vr::psp::ThreadState::Ready, "delayed thread wakes");
+        // The clock tick is a scheduling point: with no other runnable thread the
+        // woken thread is resumed straight away, so either state is correct.
+        const auto delayed_state = kernel.find_thread(second)->state;
+        expect(delayed_state == vr::psp::ThreadState::Ready || delayed_state == vr::psp::ThreadState::Running,
+               "delayed thread wakes");
 
         // Time services read the emulated clock.
         expect(kernel.syscall(vr::psp::kVrSyscallGetSystemTimeLow, {}) .value ==

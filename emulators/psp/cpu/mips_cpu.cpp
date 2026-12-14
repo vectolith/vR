@@ -1,5 +1,6 @@
 #include "mips_cpu.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <limits>
@@ -278,9 +279,37 @@ CpuFault MipsCpu::step() {
         case 0x2B: set_reg(rd, lhs < rhs ? 1u : 0u); break; // SLTU
         case 0x0C: { // SYSCALL: dispatched into the HLE service table
             if (kernel_ == nullptr) { fault_ = CpuFault::NoKernelAttached; break; }
+            // The HLE call may block, wake or preempt threads, so the running
+            // context is stored first. pc_ already points past the syscall and is
+            // the address the thread resumes at.
+            ThreadContext outgoing{};
+            std::copy(std::begin(registers_), std::end(registers_), outgoing.gpr.begin());
+            outgoing.pc = pc_;
+            outgoing.hi = hi_;
+            outgoing.lo = lo_;
+            const std::uint32_t generation = kernel_->context_generation();
+            kernel_->store_current_context(outgoing);
+
             const std::array<std::uint32_t, 4> arguments{reg(4u), reg(5u), reg(6u), reg(7u)};
             const HleResult result = kernel_->syscall(reg(2u), arguments);
-            set_reg(2u, static_cast<std::uint32_t>(result.value));
+
+            if (kernel_->context_generation() != generation) {
+                const Thread* resumed = kernel_->current_thread();
+                if (resumed != nullptr) {
+                    std::copy(resumed->context.gpr.begin(), resumed->context.gpr.end(), std::begin(registers_));
+                    pc_ = resumed->context.pc;
+                    next_pc_ = pc_ + 4u;
+                    hi_ = resumed->context.hi;
+                    lo_ = resumed->context.lo;
+                    branch_scheduled_ = false;
+                    in_delay_slot_ = false;
+                } else {
+                    // Every thread is blocked or dead: park on the syscall result.
+                    set_reg(2u, static_cast<std::uint32_t>(result.value));
+                }
+            } else {
+                set_reg(2u, static_cast<std::uint32_t>(result.value));
+            }
             break;
         }
         case 0x0D: { // BREAK: raises the breakpoint exception

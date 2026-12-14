@@ -6,12 +6,11 @@
 namespace vr::psp {
 namespace {
 
-constexpr std::int32_t kErrorInvalidArgument = static_cast<std::int32_t>(0x800200D9u);
-constexpr std::int32_t kErrorNotFound = static_cast<std::int32_t>(0x800201A8u);
-constexpr std::int32_t kErrorUnsupported = static_cast<std::int32_t>(0x8002013Au);
-
 constexpr std::uint32_t kStackAlignment = 0x100u;
 constexpr std::uint32_t kDefaultStackSize = 0x40000u;
+constexpr std::uint32_t kHeapAlignment = 16u;
+constexpr std::uint32_t kEventFlagClearBit = 0x80000000u;
+constexpr std::uint32_t kEventFlagTimeoutMask = 0x7FFFFFFFu;
 
 } // namespace
 
@@ -21,8 +20,17 @@ void PspKernel::reset() {
     timer_.reset();
     dmac_.reset();
     cop0_.reset();
+    vfs_.unmount();
     frame_buffer_ = FrameBuffer{};
     threads_.clear();
+    semaphores_.clear();
+    mutexes_.clear();
+    event_flags_.clear();
+    modules_.clear();
+    blocks_.clear();
+    heap_base_ = 0;
+    heap_size_ = 0;
+    context_generation_ = 0;
     current_ = 0;
     next_uid_ = 1;
     exit_requested_ = false;
@@ -32,18 +40,72 @@ void PspKernel::reset() {
 std::uint32_t PspKernel::advance(std::uint64_t microseconds) {
     const std::uint32_t fired = timer_.advance(microseconds);
     cop0_.set_pending_mask(cop0_.pending_mask() | fired);
-    wake_delayed_threads();
+    wake_expired_threads();
+    // A timeout is a scheduling point: if the thread that was running is gone,
+    // pick up whatever the clock just released; otherwise only preempt for a
+    // strictly better priority.
+    if (current_thread() == nullptr) {
+        reschedule();
+    } else {
+        preempt();
+    }
     return fired;
 }
 
-void PspKernel::wake_delayed_threads() {
+// ---- scheduling ------------------------------------------------------------
+
+void PspKernel::make_ready(Thread& thread) {
+    thread.state = ThreadState::Ready;
+    thread.wait_kind = WaitKind::None;
+    thread.wait_object = 0;
+    thread.wait_deadline_us = 0;
+}
+
+void PspKernel::wake_expired_threads() {
     const std::uint64_t now = timer_.counter_wide();
     for (auto& thread : threads_) {
-        if (thread.state == ThreadState::Waiting && thread.wake_at_us <= now) {
-            thread.state = ThreadState::Ready;
-            thread.wake_at_us = 0;
+        if (thread.state != ThreadState::Waiting) continue;
+        if (thread.wait_deadline_us == 0 || thread.wait_deadline_us > now) continue;
+
+        // A sync wait that times out reports it; a delay or sleep just resumes.
+        const bool sync_wait = thread.wait_kind == WaitKind::Semaphore || thread.wait_kind == WaitKind::Mutex ||
+                               thread.wait_kind == WaitKind::EventFlag;
+        if (sync_wait) {
+            if (thread.wait_kind == WaitKind::Semaphore) {
+                if (Semaphore* semaphore = find_semaphore(thread.wait_object); semaphore != nullptr) {
+                    semaphore->waiters.erase(std::remove(semaphore->waiters.begin(), semaphore->waiters.end(), thread.uid),
+                                             semaphore->waiters.end());
+                }
+            } else if (thread.wait_kind == WaitKind::Mutex) {
+                if (Mutex* mutex = find_mutex(thread.wait_object); mutex != nullptr) {
+                    mutex->waiters.erase(std::remove(mutex->waiters.begin(), mutex->waiters.end(), thread.uid),
+                                         mutex->waiters.end());
+                }
+            } else if (thread.wait_kind == WaitKind::EventFlag) {
+                if (EventFlag* flag = find_event_flag(thread.wait_object); flag != nullptr) {
+                    flag->waiters.erase(std::remove_if(flag->waiters.begin(), flag->waiters.end(),
+                                                       [uid = thread.uid](const EventWaiter& waiter) {
+                                                           return waiter.uid == uid;
+                                                       }),
+                                        flag->waiters.end());
+                }
+            }
+            thread.context.gpr[2] = static_cast<std::uint32_t>(kErrorWaitTimeout);
+        } else {
+            thread.context.gpr[2] = 0u;
         }
+        make_ready(thread);
     }
+}
+
+void PspKernel::block_current(WaitKind kind, std::uint32_t object, std::uint64_t timeout_us) {
+    Thread* thread = current_thread();
+    if (thread == nullptr) return;
+    thread->state = ThreadState::Waiting;
+    thread->wait_kind = kind;
+    thread->wait_object = object;
+    thread->wait_deadline_us = timeout_us == 0 ? 0 : timer_.counter_wide() + timeout_us;
+    reschedule();
 }
 
 std::uint32_t PspKernel::create_thread(const std::string& name, std::uint32_t entry,
@@ -59,6 +121,9 @@ std::uint32_t PspKernel::create_thread(const std::string& name, std::uint32_t en
     thread.state = ThreadState::Dormant;
     thread.context.pc = thread.entry;
     thread.context.gpr[28] = gp;
+    // 29 is the guest stack pointer; the stack sits at the top of the allocated
+    // region and grows down.
+    thread.context.gpr[29] = thread.entry + thread.stack_size;
     threads_.push_back(thread);
     return threads_.back().uid;
 }
@@ -71,6 +136,7 @@ bool PspKernel::start_thread(std::uint32_t uid) {
     if (current_ == 0) {
         current_ = uid;
         thread->state = ThreadState::Running;
+        ++context_generation_;
     }
     return true;
 }
@@ -80,10 +146,10 @@ bool PspKernel::delete_thread(std::uint32_t uid) {
                                  [uid](const Thread& thread) { return thread.uid == uid; });
     if (it == threads_.end()) return false;
     it->state = ThreadState::Dead;
-        if (current_ == uid) {
-            current_ = 0;
-            reschedule();
-        }
+    if (current_ == uid) {
+        current_ = 0;
+        reschedule();
+    }
     return true;
 }
 
@@ -104,6 +170,15 @@ const Thread* PspKernel::find_thread(std::uint32_t uid) const {
 Thread* PspKernel::current_thread() { return find_thread(current_); }
 const Thread* PspKernel::current_thread() const { return find_thread(current_); }
 
+void PspKernel::switch_to(Thread& thread) {
+    if (Thread* previous = current_thread(); previous != nullptr && previous->state == ThreadState::Running) {
+        previous->state = ThreadState::Ready;
+    }
+    thread.state = ThreadState::Running;
+    current_ = thread.uid;
+    ++context_generation_;
+}
+
 Thread* PspKernel::select_next_thread() {
     // Lower priority values run first, matching the guest scheduler.
     Thread* best = nullptr;
@@ -115,17 +190,190 @@ Thread* PspKernel::select_next_thread() {
         current_ = 0;
         return nullptr;
     }
-    if (Thread* previous = current_thread(); previous != nullptr && previous->state == ThreadState::Running) {
-        previous->state = ThreadState::Ready;
-    }
-    best->state = ThreadState::Running;
-    current_ = best->uid;
+    switch_to(*best);
     return best;
 }
 
 void PspKernel::reschedule() {
     [[maybe_unused]] Thread* const resumed = select_next_thread();
 }
+
+void PspKernel::preempt() {
+    Thread* running = current_thread();
+    if (running == nullptr || running->state != ThreadState::Running) {
+        reschedule();
+        return;
+    }
+    Thread* best = nullptr;
+    for (auto& thread : threads_) {
+        if (thread.state != ThreadState::Ready) continue;
+        if (best == nullptr || thread.priority < best->priority) best = &thread;
+    }
+    if (best != nullptr && best->priority < running->priority) switch_to(*best);
+}
+
+void PspKernel::store_current_context(const ThreadContext& context) {
+    if (Thread* thread = current_thread(); thread != nullptr) thread->context = context;
+}
+
+// ---- synchronisation objects ----------------------------------------------
+
+std::uint32_t PspKernel::create_semaphore(const std::string& name, std::int32_t initial, std::int32_t max_count) {
+    if (max_count <= 0 || initial < 0 || initial > max_count) return 0;
+    Semaphore semaphore{};
+    semaphore.uid = next_uid_++;
+    semaphore.name = name;
+    semaphore.count = initial;
+    semaphore.max_count = max_count;
+    semaphores_.push_back(semaphore);
+    return semaphores_.back().uid;
+}
+
+std::uint32_t PspKernel::create_mutex(const std::string& name) {
+    Mutex mutex{};
+    mutex.uid = next_uid_++;
+    mutex.name = name;
+    mutexes_.push_back(mutex);
+    return mutexes_.back().uid;
+}
+
+std::uint32_t PspKernel::create_event_flag(const std::string& name, std::uint32_t bits) {
+    EventFlag flag{};
+    flag.uid = next_uid_++;
+    flag.name = name;
+    flag.bits = bits;
+    event_flags_.push_back(flag);
+    return event_flags_.back().uid;
+}
+
+Semaphore* PspKernel::find_semaphore(std::uint32_t uid) {
+    for (auto& semaphore : semaphores_) {
+        if (semaphore.uid == uid) return &semaphore;
+    }
+    return nullptr;
+}
+
+Mutex* PspKernel::find_mutex(std::uint32_t uid) {
+    for (auto& mutex : mutexes_) {
+        if (mutex.uid == uid) return &mutex;
+    }
+    return nullptr;
+}
+
+EventFlag* PspKernel::find_event_flag(std::uint32_t uid) {
+    for (auto& flag : event_flags_) {
+        if (flag.uid == uid) return &flag;
+    }
+    return nullptr;
+}
+
+LoadedModule* PspKernel::find_module(std::uint32_t uid) {
+    for (auto& module : modules_) {
+        if (module.uid == uid) return &module;
+    }
+    return nullptr;
+}
+
+// ---- memory partition ------------------------------------------------------
+
+void PspKernel::set_heap_region(std::uint32_t base, std::uint32_t size) {
+    heap_base_ = base;
+    heap_size_ = size;
+    blocks_.clear();
+    if (size != 0) blocks_.push_back(HeapBlock{base, size, false});
+}
+
+std::uint32_t PspKernel::allocate(std::uint32_t size, std::uint32_t alignment) {
+    if (size == 0) return 0;
+    if (alignment == 0) alignment = kHeapAlignment;
+    if ((alignment & (alignment - 1u)) != 0u || alignment < kHeapAlignment) return 0;
+
+    for (std::size_t index = 0; index < blocks_.size(); ++index) {
+        HeapBlock& block = blocks_[index];
+        if (block.used) continue;
+        const std::uint32_t aligned = (block.address + alignment - 1u) & ~(alignment - 1u);
+        const std::uint32_t padding = aligned - block.address;
+        if (block.size < padding || block.size - padding < size) continue;
+
+        const std::uint32_t leftover = block.size - padding - size;
+        const std::uint32_t address = block.address + padding;
+        block.address = address;
+        block.size = size;
+        block.used = true;
+        if (leftover >= kHeapAlignment) {
+            blocks_.insert(blocks_.begin() + static_cast<std::ptrdiff_t>(index) + 1,
+                           HeapBlock{address + size, leftover, false});
+        }
+        return address;
+    }
+    return 0;
+}
+
+bool PspKernel::release(std::uint32_t address) {
+    for (std::size_t index = 0; index < blocks_.size(); ++index) {
+        if (blocks_[index].address != address || !blocks_[index].used) continue;
+        blocks_[index].used = false;
+        // Coalesce with the following neighbour, then with the previous one.
+        if (index + 1u < blocks_.size() && !blocks_[index + 1u].used &&
+            blocks_[index].address + blocks_[index].size == blocks_[index + 1u].address) {
+            blocks_[index].size += blocks_[index + 1u].size;
+            blocks_.erase(blocks_.begin() + static_cast<std::ptrdiff_t>(index) + 1);
+        }
+        if (index > 0 && !blocks_[index - 1u].used &&
+            blocks_[index - 1u].address + blocks_[index - 1u].size == blocks_[index].address) {
+            blocks_[index - 1u].size += blocks_[index].size;
+            blocks_.erase(blocks_.begin() + static_cast<std::ptrdiff_t>(index));
+        }
+        return true;
+    }
+    return false;
+}
+
+std::uint32_t PspKernel::free_heap_bytes() const noexcept {
+    std::uint32_t total = 0;
+    for (const auto& block : blocks_) {
+        if (!block.used) total += block.size;
+    }
+    return total;
+}
+
+// ---- modules ---------------------------------------------------------------
+
+std::uint32_t PspKernel::register_module(const std::string& name, std::uint32_t entry, std::uint32_t gp) {
+    if (entry == 0) return 0;
+    LoadedModule module{};
+    module.uid = next_uid_++;
+    module.name = name;
+    module.entry = entry;
+    module.gp = gp;
+    module.started = false;
+    modules_.push_back(module);
+    return modules_.back().uid;
+}
+
+bool PspKernel::start_module(std::uint32_t uid) {
+    LoadedModule* module = find_module(uid);
+    if (module == nullptr) return false;
+    module->started = true;
+    return true;
+}
+
+bool PspKernel::stop_module(std::uint32_t uid) {
+    LoadedModule* module = find_module(uid);
+    if (module == nullptr || !module->started) return false;
+    module->started = false;
+    return true;
+}
+
+bool PspKernel::unload_module(std::uint32_t uid) {
+    const auto it = std::find_if(modules_.begin(), modules_.end(),
+                                 [uid](const LoadedModule& module) { return module.uid == uid; });
+    if (it == modules_.end() || it->started) return false;
+    modules_.erase(it);
+    return true;
+}
+
+// ---- display, memory access ------------------------------------------------
 
 void PspKernel::set_frame_buffer(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) {
     frame_buffer_.address = address;
@@ -144,6 +392,22 @@ std::string PspKernel::read_c_string(std::uint32_t address) const {
     return text;
 }
 
+bool PspKernel::read_guest(std::uint32_t address, std::uint8_t* buffer, std::uint32_t count) const {
+    for (std::uint32_t index = 0; index < count; ++index) {
+        std::uint8_t value = 0;
+        if (!memory_.read_u8(address + index, value)) return false;
+        buffer[index] = value;
+    }
+    return true;
+}
+
+bool PspKernel::write_guest(std::uint32_t address, const std::uint8_t* buffer, std::uint32_t count) {
+    for (std::uint32_t index = 0; index < count; ++index) {
+        if (!memory_.write_u8(address + index, buffer[index])) return false;
+    }
+    return true;
+}
+
 bool PspKernel::read_mmio(std::uint32_t address, std::uint32_t& value) const noexcept {
     if (timer_.handles(address)) return timer_.read(address, value);
     if (dmac_.contains(address)) return dmac_.read_u32(address, value);
@@ -156,36 +420,34 @@ bool PspKernel::write_mmio(std::uint32_t address, std::uint32_t value) noexcept 
     return false;
 }
 
+// ---- HLE service table -----------------------------------------------------
+
 HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_t, 4>& arguments) {
     const std::uint32_t a0 = arguments[0];
     const std::uint32_t a1 = arguments[1];
     const std::uint32_t a2 = arguments[2];
+    const std::uint32_t a3 = arguments[3];
 
     switch (number) {
     case kVrSyscallDelayThread: {
-        Thread* thread = current_thread();
-        if (thread != nullptr) {
-            thread->state = ThreadState::Waiting;
-                thread->wake_at_us = timer_.counter_wide() + a0;
-                reschedule();
-        }
+        block_current(WaitKind::Delay, 0, a0);
         return {0, true};
     }
     case kVrSyscallGetSystemTimeLow:
         return {static_cast<std::int32_t>(timer_.counter_low()), true};
     case kVrSyscallGetSystemTimeWide: {
-            const std::uint64_t wide = timer_.counter_wide();
-            if (a0 != 0u) {
-                const bool low = memory_.write_u32(a0, static_cast<std::uint32_t>(wide));
-                const bool high = memory_.write_u32(a0 + 4u, static_cast<std::uint32_t>(wide >> 32u));
-                if (!low || !high) return {kErrorInvalidArgument, true};
-            }
-            return {0, true};
+        const std::uint64_t wide = timer_.counter_wide();
+        if (a0 != 0u) {
+            const bool low = memory_.write_u32(a0, static_cast<std::uint32_t>(wide));
+            const bool high = memory_.write_u32(a0 + 4u, static_cast<std::uint32_t>(wide >> 32u));
+            if (!low || !high) return {kErrorInvalidArgument, true};
+        }
+        return {0, true};
     }
     case kVrSyscallExitThread: {
-            if (Thread* thread = current_thread(); thread != nullptr) thread->state = ThreadState::Dead;
-            reschedule();
-            return {0, true};
+        if (Thread* thread = current_thread(); thread != nullptr) thread->state = ThreadState::Dead;
+        reschedule();
+        return {0, true};
     }
     case kVrSyscallExitGame:
         exit_requested_ = true;
@@ -194,24 +456,23 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
         const std::string name = read_c_string(a0);
         const std::uint32_t entry = a1;
         const std::int32_t priority = static_cast<std::int32_t>(a2);
-        const std::uint32_t stack_size = arguments[3];
         if (entry == 0u) return {kErrorInvalidArgument, true};
-        return {static_cast<std::int32_t>(create_thread(name, entry, 0u, priority, stack_size)), true};
+        return {static_cast<std::int32_t>(create_thread(name, entry, 0u, priority, a3)), true};
     }
     case kVrSyscallStartThread: {
         const std::uint32_t uid = a0;
-        return {start_thread(uid) ? 0 : kErrorNotFound, true};
+        if (!start_thread(uid)) return {kErrorNotFound, true};
+        // A started thread that outranks the caller takes the CPU at this
+        // scheduling point rather than waiting for the caller to block.
+        preempt();
+        return {0, true};
     }
     case kVrSyscallDeleteThread: {
         const std::uint32_t uid = a0 == 0u ? current_ : a0;
         return {delete_thread(uid) ? 0 : kErrorNotFound, true};
     }
     case kVrSyscallSleepThread: {
-        if (Thread* thread = current_thread(); thread != nullptr) {
-                thread->state = ThreadState::Waiting;
-                thread->wake_at_us = ~0ull;
-                reschedule();
-        }
+        block_current(WaitKind::Sleep, 0, 0);
         return {0, true};
     }
     case kVrSyscallGetThreadId:
@@ -220,36 +481,230 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
         set_frame_buffer(a0, a1, a2);
         return {0, true};
     case kVrSyscallDisplayGetFrameBuf: {
-            bool stored = true;
-            if (a0 != 0u) stored = memory_.write_u32(a0, frame_buffer_.address) && stored;
-            if (a1 != 0u) stored = memory_.write_u32(a1, frame_buffer_.stride) && stored;
-            if (a2 != 0u) stored = memory_.write_u32(a2, frame_buffer_.format) && stored;
-            if (!stored) return {kErrorInvalidArgument, true};
-            return {0, true};
+        bool stored = true;
+        if (a0 != 0u) stored = memory_.write_u32(a0, frame_buffer_.address) && stored;
+        if (a1 != 0u) stored = memory_.write_u32(a1, frame_buffer_.stride) && stored;
+        if (a2 != 0u) stored = memory_.write_u32(a2, frame_buffer_.format) && stored;
+        if (!stored) return {kErrorInvalidArgument, true};
+        return {0, true};
     }
     case kVrSyscallCtrlPeekBufferPositive: {
         // No controller backend is attached yet, so the buffer reports "no input"
         // rather than a stale or invented state.
-            if (a0 != 0u) {
-                for (std::uint32_t offset = 0; offset < 16u; offset += 4u) {
-                    if (!memory_.write_u32(a0 + offset, 0u)) return {kErrorInvalidArgument, true};
-                }
+        if (a0 != 0u) {
+            for (std::uint32_t offset = 0; offset < 16u; offset += 4u) {
+                if (!memory_.write_u32(a0 + offset, 0u)) return {kErrorInvalidArgument, true};
             }
-            return {0, true};
+        }
+        return {0, true};
     }
+
+    // ---- file I/O ----------------------------------------------------------
     case kVrSyscallIoOpen: {
-        // The virtual file system is not mounted yet; report a missing file so the
-        // guest takes its documented error path instead of reading garbage.
-        (void)a1;
-        return {kErrorNotFound, true};
+        const std::string path = read_c_string(a0);
+        if (path.empty()) return {kErrorInvalidArgument, true};
+        return {vfs_.open(path, a1), true};
     }
     case kVrSyscallIoClose:
-        return {kErrorNotFound, true};
-    case kVrSyscallIoRead:
-    case kVrSyscallIoWrite:
-        return {kErrorNotFound, true};
+        return {vfs_.close(static_cast<std::int32_t>(a0)), true};
+    case kVrSyscallIoRead: {
+        if (a2 == 0u) return {0, true};
+        std::vector<std::uint8_t> buffer(a2);
+        const std::int32_t got = vfs_.read(static_cast<std::int32_t>(a0), buffer.data(), a2);
+        if (got < 0) return {got, true};
+        if (!write_guest(a1, buffer.data(), static_cast<std::uint32_t>(got))) return {kErrorInvalidArgument, true};
+        return {got, true};
+    }
+    case kVrSyscallIoWrite: {
+        if (a2 == 0u) return {0, true};
+        std::vector<std::uint8_t> buffer(a2);
+        if (!read_guest(a1, buffer.data(), a2)) return {kErrorInvalidArgument, true};
+        return {vfs_.write(static_cast<std::int32_t>(a0), buffer.data(), a2), true};
+    }
     case kVrSyscallIoSeek:
-        return {kErrorNotFound, true};
+        return {vfs_.seek(static_cast<std::int32_t>(a0), static_cast<std::int32_t>(a1), a2), true};
+
+    // ---- memory ------------------------------------------------------------
+    case kVrSyscallAllocMemory: {
+        const std::uint32_t address = allocate(a0, a1);
+        return {address == 0 ? kErrorOutOfMemory : static_cast<std::int32_t>(address), true};
+    }
+    case kVrSyscallFreeMemory:
+        return {release(a0) ? 0 : kErrorInvalidArgument, true};
+    case kVrSyscallGetFreeMemorySize:
+        return {static_cast<std::int32_t>(free_heap_bytes()), true};
+
+    // ---- semaphores --------------------------------------------------------
+    case kVrSyscallCreateSemaphore: {
+        const std::uint32_t uid = create_semaphore(read_c_string(a0), static_cast<std::int32_t>(a1),
+                                                   static_cast<std::int32_t>(a2));
+        return {uid == 0 ? kErrorInvalidArgument : static_cast<std::int32_t>(uid), true};
+    }
+    case kVrSyscallWaitSemaphore: {
+        Semaphore* semaphore = find_semaphore(a0);
+        if (semaphore == nullptr) return {kErrorNotFound, true};
+        if (semaphore->count > 0) {
+            --semaphore->count;
+            return {0, true};
+        }
+        semaphore->waiters.push_back(current_);
+        block_current(WaitKind::Semaphore, a0, a1);
+        return {0, true};
+    }
+    case kVrSyscallSignalSemaphore: {
+        Semaphore* semaphore = find_semaphore(a0);
+        if (semaphore == nullptr) return {kErrorNotFound, true};
+        const std::int32_t count = a1 == 0u ? 1 : static_cast<std::int32_t>(a1);
+        if (count < 0) return {kErrorInvalidArgument, true};
+        for (std::int32_t step = 0; step < count; ++step) {
+            if (!semaphore->waiters.empty()) {
+                // The count passes straight to the waiter; it never lands in the
+                // counter, so a max_count of 1 stays a gate rather than a leak.
+                const std::uint32_t waiter = semaphore->waiters.front();
+                semaphore->waiters.erase(semaphore->waiters.begin());
+                if (Thread* thread = find_thread(waiter); thread != nullptr) make_ready(*thread);
+            } else if (semaphore->count < semaphore->max_count) {
+                ++semaphore->count;
+            } else {
+                return {kErrorWouldBlock, true};
+            }
+        }
+        return {0, true};
+    }
+    case kVrSyscallDeleteSemaphore: {
+        Semaphore* semaphore = find_semaphore(a0);
+        if (semaphore == nullptr) return {kErrorNotFound, true};
+        for (const std::uint32_t waiter : semaphore->waiters) {
+            if (Thread* thread = find_thread(waiter); thread != nullptr) {
+                thread->context.gpr[2] = static_cast<std::uint32_t>(kErrorNotFound);
+                make_ready(*thread);
+            }
+        }
+        semaphores_.erase(std::remove_if(semaphores_.begin(), semaphores_.end(),
+                                         [a0](const Semaphore& entry) { return entry.uid == a0; }),
+                          semaphores_.end());
+        return {0, true};
+    }
+
+    // ---- mutexes -----------------------------------------------------------
+    case kVrSyscallCreateMutex: {
+        const std::uint32_t uid = create_mutex(read_c_string(a0));
+        return {static_cast<std::int32_t>(uid), true};
+    }
+    case kVrSyscallLockMutex: {
+        Mutex* mutex = find_mutex(a0);
+        if (mutex == nullptr) return {kErrorNotFound, true};
+        if (mutex->owner == 0) {
+            mutex->owner = current_;
+            return {0, true};
+        }
+        if (mutex->owner == current_) return {kErrorAlreadyExists, true};
+        mutex->waiters.push_back(current_);
+        block_current(WaitKind::Mutex, a0, a1);
+        return {0, true};
+    }
+    case kVrSyscallUnlockMutex: {
+        Mutex* mutex = find_mutex(a0);
+        if (mutex == nullptr) return {kErrorNotFound, true};
+        if (mutex->owner != current_) return {kErrorPermissionDenied, true};
+        if (!mutex->waiters.empty()) {
+            const std::uint32_t waiter = mutex->waiters.front();
+            mutex->waiters.erase(mutex->waiters.begin());
+            mutex->owner = waiter;
+            if (Thread* thread = find_thread(waiter); thread != nullptr) make_ready(*thread);
+            return {0, true};
+        }
+        mutex->owner = 0;
+        return {0, true};
+    }
+    case kVrSyscallDeleteMutex: {
+        Mutex* mutex = find_mutex(a0);
+        if (mutex == nullptr) return {kErrorNotFound, true};
+        if (mutex->owner != 0) return {kErrorWouldBlock, true};
+        mutexes_.erase(std::remove_if(mutexes_.begin(), mutexes_.end(),
+                                      [a0](const Mutex& entry) { return entry.uid == a0; }),
+                       mutexes_.end());
+        return {0, true};
+    }
+
+    // ---- event flags -------------------------------------------------------
+    case kVrSyscallCreateEventFlag: {
+        const std::uint32_t uid = create_event_flag(read_c_string(a0), a1);
+        return {static_cast<std::int32_t>(uid), true};
+    }
+    case kVrSyscallSetEventFlag: {
+        EventFlag* flag = find_event_flag(a0);
+        if (flag == nullptr) return {kErrorNotFound, true};
+        flag->bits |= a1;
+        for (auto it = flag->waiters.begin(); it != flag->waiters.end();) {
+            const bool satisfied = it->wait_for_all ? (flag->bits & it->mask) == it->mask
+                                                    : (flag->bits & it->mask) != 0u;
+            if (!satisfied) {
+                ++it;
+                continue;
+            }
+            if (it->clear_on_wake) flag->bits &= ~it->mask;
+            if (Thread* thread = find_thread(it->uid); thread != nullptr) {
+                thread->context.gpr[2] = 0u;
+                make_ready(*thread);
+            }
+            it = flag->waiters.erase(it);
+        }
+        return {0, true};
+    }
+    case kVrSyscallClearEventFlag: {
+        EventFlag* flag = find_event_flag(a0);
+        if (flag == nullptr) return {kErrorNotFound, true};
+        flag->bits &= ~a1;
+        return {0, true};
+    }
+    case kVrSyscallWaitEventFlag: {
+        EventFlag* flag = find_event_flag(a0);
+        if (flag == nullptr) return {kErrorNotFound, true};
+        const std::uint32_t mask = a1;
+        const bool wait_for_all = a2 == 1u;
+        const bool clear_on_wake = (a3 & kEventFlagClearBit) != 0u;
+        const std::uint64_t timeout = a3 & kEventFlagTimeoutMask;
+        if (mask == 0u) return {kErrorInvalidArgument, true};
+
+        const bool satisfied = wait_for_all ? (flag->bits & mask) == mask : (flag->bits & mask) != 0u;
+        if (satisfied) {
+            if (clear_on_wake) flag->bits &= ~mask;
+            return {0, true};
+        }
+        flag->waiters.push_back(EventWaiter{current_, mask, wait_for_all, clear_on_wake});
+        block_current(WaitKind::EventFlag, a0, timeout);
+        return {0, true};
+    }
+    case kVrSyscallDeleteEventFlag: {
+        EventFlag* flag = find_event_flag(a0);
+        if (flag == nullptr) return {kErrorNotFound, true};
+        for (const auto& waiter : flag->waiters) {
+            if (Thread* thread = find_thread(waiter.uid); thread != nullptr) {
+                thread->context.gpr[2] = static_cast<std::uint32_t>(kErrorNotFound);
+                make_ready(*thread);
+            }
+        }
+        event_flags_.erase(std::remove_if(event_flags_.begin(), event_flags_.end(),
+                                          [a0](const EventFlag& entry) { return entry.uid == a0; }),
+                           event_flags_.end());
+        return {0, true};
+    }
+
+    // ---- modules -----------------------------------------------------------
+    case kVrSyscallLoadModule: {
+        // The image is mapped by the loader; this records its lifecycle. a0 is the
+        // name, a1 the entry point, a2 the module GP.
+        const std::uint32_t uid = register_module(read_c_string(a0), a1, a2);
+        return {uid == 0 ? kErrorInvalidArgument : static_cast<std::int32_t>(uid), true};
+    }
+    case kVrSyscallStartModule:
+        return {start_module(a0) ? 0 : kErrorNotFound, true};
+    case kVrSyscallStopModule:
+        return {stop_module(a0) ? 0 : kErrorNotFound, true};
+    case kVrSyscallUnloadModule:
+        return {unload_module(a0) ? 0 : kErrorWouldBlock, true};
+
     default:
         ++unimplemented_syscalls_;
         return {kErrorUnsupported, false};

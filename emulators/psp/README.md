@@ -136,19 +136,47 @@ Implemented:
 
 ## Kernel and HLE services
 
-The HLE layer owns the thread table, the emulated clock, display state, and the
-service table. Threads carry a full context (GPRs, PC, HI/LO), start dormant,
-and are selected lowest-priority-value first. Delay and sleep move a thread to
-Waiting with a wake deadline that the clock honours.
+The HLE layer owns the thread table, the emulated clock, display state, the
+synchronisation objects, the user memory partition, the module registry, the
+virtual file system, and the service table. Threads carry a full context (GPRs,
+PC, HI/LO), start dormant, and are selected lowest-priority-value first.
+
+Contexts really switch. The CPU stores the outgoing context before it dispatches
+a syscall and reloads from the new thread whenever the kernel's context
+generation changed, so a guest blocks in one thread and resumes in another
+without the interpreter knowing anything about threading. Scheduling points are
+the syscall boundary, a timer expiry, and starting a thread that outranks the
+caller. A synchronisation wait that reaches its deadline wakes its thread with a
+timeout code in v0; a delay or sleep wakes with success.
+
+Semaphores hand their count directly to a queued waiter instead of bouncing it
+through the counter, so a max_count of 1 stays a gate. Mutexes are non-recursive
+and refuse a relock by their owner rather than deadlocking. Event flags support
+OR and AND waits with an optional clear-on-wake, and the mask and mode belong to
+the wait, not the object. Deleting an object releases its waiters with a
+not-found code instead of leaking them.
+
+The memory partition is a first-fit allocator with 16-byte minimum alignment and
+neighbour coalescing on free. The module registry tracks load, start, stop and
+unload; mapping and relocation stay with the ELF loader, and a running module
+cannot be unloaded.
+
+The virtual file system is backed by a host directory. Guest paths resolve under
+the mounted root and anything with a ".." component, a drive colon, or an empty
+name is refused rather than clamped, so a guest cannot walk out of its mount.
+Open, close, read, write, seek and size are implemented with real stdio handles.
 
 Services are addressed by vR's own ABI numbers, kept deliberately separate from
-Sony syscall numbers so no fabricated Sony constants live in the tree. The
-implemented set is: delay, sleep, exit thread, exit game, create/start/delete
-thread, get thread id, system time low and wide, display frame-buffer get and
-set, and controller polling. File I/O entry points exist and report "not found"
-rather than returning invented data, because the virtual file system is not
-mounted yet. Any unlisted number returns a documented unsupported error and is
-counted, so a guest can branch on it.
+Sony syscall numbers so no fabricated Sony constants live in the tree. Outcomes
+the three modelled Allegrex errors cannot express use vR extension codes in the
+0x8002FF range, documented as such. Any unlisted number returns a documented
+unsupported error and is counted, so a guest can branch on it.
+
+The acceptance test for this layer is tests/native/psp_acceptance_tests.cpp: a
+hand-assembled guest program creates a semaphore, spawns a worker thread, starts
+it, and waits; the worker opens a file through the VFS, reads it into guest
+memory, closes it, signals the semaphore and exits. Every step after reset runs
+as a syscall instruction on the interpreter.
 
 ## VFPU
 

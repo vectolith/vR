@@ -2,12 +2,15 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "../hw/psp_dmac.h"
+#include "../io/psp_vfs.h"
 #include "../memory/psp_memory.h"
 #include "psp_cop0.h"
+#include "psp_errors.h"
 #include "psp_timer.h"
 
 namespace vr::psp {
@@ -18,6 +21,17 @@ enum class ThreadState : std::uint8_t {
     Running,
     Waiting,
     Dead
+};
+
+// What a waiting thread is blocked on. A delay or sleep wakes with success; a
+// synchronisation wait that reaches its deadline wakes with kErrorWaitTimeout.
+enum class WaitKind : std::uint8_t {
+    None,
+    Delay,
+    Sleep,
+    Semaphore,
+    Mutex,
+    EventFlag
 };
 
 // A guest thread context. The Allegrex has 32 GPRs plus HI/LO; the VFPU file is
@@ -38,7 +52,55 @@ struct Thread {
     std::uint32_t stack_size{0};
     ThreadState state{ThreadState::Dormant};
     ThreadContext context{};
-    std::uint64_t wake_at_us{0};
+    WaitKind wait_kind{WaitKind::None};
+    std::uint32_t wait_object{0};
+    // Absolute deadline on the kernel clock. Zero means "no deadline".
+    std::uint64_t wait_deadline_us{0};
+};
+
+// A counting semaphore. Waiting threads are kept in arrival order and the signal
+// that releases one hands its count straight over instead of bouncing through
+// the counter, which is what makes max_count == 1 behave as a mutex-like gate.
+struct Semaphore {
+    std::uint32_t uid{0};
+    std::string name;
+    std::int32_t count{0};
+    std::int32_t max_count{1};
+    std::vector<std::uint32_t> waiters{};
+};
+
+// A non-recursive mutex: a thread that already owns it and locks again is told so
+// rather than deadlocking against itself.
+struct Mutex {
+    std::uint32_t uid{0};
+    std::string name;
+    std::uint32_t owner{0};
+    std::vector<std::uint32_t> waiters{};
+};
+
+// One blocked event-flag wait. The mask, mode and clear flag belong to the wait,
+// not the object, so they are stored per waiter.
+struct EventWaiter {
+    std::uint32_t uid{0};
+    std::uint32_t mask{0};
+    bool wait_for_all{false};
+    bool clear_on_wake{false};
+};
+
+// Event flag bits with OR/AND wait modes and an optional clear-on-wake.
+struct EventFlag {
+    std::uint32_t uid{0};
+    std::string name;
+    std::uint32_t bits{0};
+    std::vector<EventWaiter> waiters{};
+};
+
+struct LoadedModule {
+    std::uint32_t uid{0};
+    std::string name;
+    std::uint32_t entry{0};
+    std::uint32_t gp{0};
+    bool started{false};
 };
 
 // Result of an HLE call. implemented is false for calls this core does not model,
@@ -73,11 +135,32 @@ enum VrSyscall : std::uint32_t {
     kVrSyscallIoRead = 16,
     kVrSyscallIoWrite = 17,
     kVrSyscallIoSeek = 18,
-    kVrSyscallCount = 19
+    kVrSyscallAllocMemory = 19,
+    kVrSyscallFreeMemory = 20,
+    kVrSyscallGetFreeMemorySize = 21,
+    kVrSyscallCreateSemaphore = 22,
+    kVrSyscallWaitSemaphore = 23,
+    kVrSyscallSignalSemaphore = 24,
+    kVrSyscallDeleteSemaphore = 25,
+    kVrSyscallCreateMutex = 26,
+    kVrSyscallLockMutex = 27,
+    kVrSyscallUnlockMutex = 28,
+    kVrSyscallDeleteMutex = 29,
+    kVrSyscallCreateEventFlag = 30,
+    kVrSyscallSetEventFlag = 31,
+    kVrSyscallClearEventFlag = 32,
+    kVrSyscallWaitEventFlag = 33,
+    kVrSyscallDeleteEventFlag = 34,
+    kVrSyscallLoadModule = 35,
+    kVrSyscallStartModule = 36,
+    kVrSyscallStopModule = 37,
+    kVrSyscallUnloadModule = 38,
+    kVrSyscallCount = 39
 };
 
-// Kernel state: the emulated clock, COP0, the thread table, the display state,
-// and the HLE service table. Graphics and audio remain with the GE; this owns
+// Kernel state: the emulated clock, COP0, the thread table, the synchronisation
+// objects, the user memory partition, the module registry, the display state and
+// the HLE service table. Graphics and audio remain with the GE; this owns
 // everything a guest kernel call needs to observe.
 class PspKernel {
 public:
@@ -91,9 +174,11 @@ public:
     [[nodiscard]] const Dmac& dmac() const noexcept { return dmac_; }
     [[nodiscard]] Cop0& cop0() noexcept { return cop0_; }
     [[nodiscard]] const Cop0& cop0() const noexcept { return cop0_; }
+    [[nodiscard]] Vfs& vfs() noexcept { return vfs_; }
+    [[nodiscard]] const Vfs& vfs() const noexcept { return vfs_; }
 
-    // Advances the clock and wakes any thread whose delay expired. Interrupt
-    // lines that fired are merged into COP0 and returned.
+    // Advances the clock and wakes any thread whose delay expired. Interrupt lines
+    // that fired are merged into COP0 and returned.
     std::uint32_t advance(std::uint64_t microseconds);
 
     // Threads.
@@ -109,6 +194,36 @@ public:
     [[nodiscard]] Thread* select_next_thread();
     [[nodiscard]] std::uint32_t thread_count() const noexcept { return static_cast<std::uint32_t>(threads_.size()); }
     [[nodiscard]] std::uint32_t current_thread_id() const noexcept { return current_; }
+    [[nodiscard]] const std::vector<Thread>& threads() const noexcept { return threads_; }
+
+    // Thread context hand-off. The CPU stores the outgoing context before it
+    // dispatches a syscall, then reloads whenever the generations disagree.
+    void store_current_context(const ThreadContext& context);
+    [[nodiscard]] std::uint32_t context_generation() const noexcept { return context_generation_; }
+
+    // Synchronisation objects.
+    [[nodiscard]] std::uint32_t create_semaphore(const std::string& name, std::int32_t initial, std::int32_t max_count);
+    [[nodiscard]] std::uint32_t create_mutex(const std::string& name);
+    [[nodiscard]] std::uint32_t create_event_flag(const std::string& name, std::uint32_t bits);
+    [[nodiscard]] const std::vector<Semaphore>& semaphores() const noexcept { return semaphores_; }
+    [[nodiscard]] const std::vector<Mutex>& mutexes() const noexcept { return mutexes_; }
+    [[nodiscard]] const std::vector<EventFlag>& event_flags() const noexcept { return event_flags_; }
+
+    // User memory partition. First-fit over a free list with a 16-byte minimum
+    // alignment; the address returned is the guest pointer.
+    void set_heap_region(std::uint32_t base, std::uint32_t size);
+    [[nodiscard]] std::uint32_t allocate(std::uint32_t size, std::uint32_t alignment);
+    bool release(std::uint32_t address);
+    [[nodiscard]] std::uint32_t free_heap_bytes() const noexcept;
+    [[nodiscard]] std::uint32_t heap_blocks() const noexcept { return static_cast<std::uint32_t>(blocks_.size()); }
+
+    // Module registry. Mapping and relocation are the loader's job; this tracks
+    // lifecycle so a guest can start, stop and unload what it loaded.
+    [[nodiscard]] std::uint32_t register_module(const std::string& name, std::uint32_t entry, std::uint32_t gp);
+    bool start_module(std::uint32_t uid);
+    bool stop_module(std::uint32_t uid);
+    bool unload_module(std::uint32_t uid);
+    [[nodiscard]] const std::vector<LoadedModule>& modules() const noexcept { return modules_; }
 
     // Display state as configured through HLE.
     void set_frame_buffer(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format);
@@ -137,17 +252,42 @@ private:
         std::uint32_t format{0};
     };
 
+    struct HeapBlock {
+        std::uint32_t address{0};
+        std::uint32_t size{0};
+        bool used{false};
+    };
+
     [[nodiscard]] std::string read_c_string(std::uint32_t address) const;
-    void wake_delayed_threads();
-    // Picks the next runnable thread for its side effect only.
+    void wake_expired_threads();
     void reschedule();
+    void switch_to(Thread& thread);
+    void preempt();
+    void block_current(WaitKind kind, std::uint32_t object, std::uint64_t timeout_us);
+    void make_ready(Thread& thread);
+    [[nodiscard]] bool read_guest(std::uint32_t address, std::uint8_t* buffer, std::uint32_t count) const;
+    [[nodiscard]] bool write_guest(std::uint32_t address, const std::uint8_t* buffer, std::uint32_t count);
+
+    [[nodiscard]] Semaphore* find_semaphore(std::uint32_t uid);
+    [[nodiscard]] Mutex* find_mutex(std::uint32_t uid);
+    [[nodiscard]] EventFlag* find_event_flag(std::uint32_t uid);
+    [[nodiscard]] LoadedModule* find_module(std::uint32_t uid);
 
     PspMemory& memory_;
     Cop0& cop0_;
     PspTimer timer_;
     Dmac dmac_;
+    Vfs vfs_;
     FrameBuffer frame_buffer_{};
     std::vector<Thread> threads_{};
+    std::vector<Semaphore> semaphores_{};
+    std::vector<Mutex> mutexes_{};
+    std::vector<EventFlag> event_flags_{};
+    std::vector<LoadedModule> modules_{};
+    std::vector<HeapBlock> blocks_{};
+    std::uint32_t heap_base_{0};
+    std::uint32_t heap_size_{0};
+    std::uint32_t context_generation_{0};
     std::uint32_t current_{0};
     std::uint32_t next_uid_{1};
     bool exit_requested_{false};

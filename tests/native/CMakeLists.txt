@@ -143,6 +143,30 @@ target_compile_options(vr_psp_cso_tests PRIVATE -Wall -Wextra -Wpedantic)
 
 add_test(NAME vr_psp_cso_tests COMMAND vr_psp_cso_tests)
 
+add_executable(vr_psp_vfs_tests
+    psp_vfs_tests.cpp
+)
+target_link_libraries(vr_psp_vfs_tests PRIVATE vr_psp_cpu)
+target_compile_features(vr_psp_vfs_tests PRIVATE cxx_std_20)
+target_compile_options(vr_psp_vfs_tests PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME vr_psp_vfs_tests COMMAND vr_psp_vfs_tests)
+
+add_executable(vr_psp_kernel_sync_tests
+    psp_kernel_sync_tests.cpp
+)
+target_link_libraries(vr_psp_kernel_sync_tests PRIVATE vr_psp_cpu)
+target_compile_features(vr_psp_kernel_sync_tests PRIVATE cxx_std_20)
+target_compile_options(vr_psp_kernel_sync_tests PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME vr_psp_kernel_sync_tests COMMAND vr_psp_kernel_sync_tests)
+
+add_executable(vr_psp_acceptance_tests
+    psp_acceptance_tests.cpp
+)
+target_link_libraries(vr_psp_acceptance_tests PRIVATE vr_psp_cpu)
+target_compile_features(vr_psp_acceptance_tests PRIVATE cxx_std_20)
+target_compile_options(vr_psp_acceptance_tests PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME vr_psp_acceptance_tests COMMAND vr_psp_acceptance_tests)
+
 add_executable(vr_psp_boot
     psp_boot_harness.cpp
 )
