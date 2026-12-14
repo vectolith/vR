@@ -11,6 +11,7 @@
 #include "../memory/psp_memory.h"
 #include "psp_cop0.h"
 #include "psp_errors.h"
+#include "psp_vfpu_decode.h"
 #include "psp_timer.h"
 
 namespace vr::psp {
@@ -34,14 +35,22 @@ enum class WaitKind : std::uint8_t {
     EventFlag
 };
 
-// A guest thread context. The Allegrex has 32 GPRs plus HI/LO; the VFPU file is
-// shared and not saved per thread.
-struct ThreadContext {
-    std::array<std::uint32_t, 32> gpr{};
-    std::uint32_t pc{0};
-    std::uint32_t hi{0};
-    std::uint32_t lo{0};
-};
+    // A guest thread context: 32 GPRs, HI/LO, and the whole VFPU file with its
+    // prefixes and condition flag. The Allegrex keeps the VFPU per thread, so a
+    // switch has to carry it or two threads using vectors corrupt each other.
+    struct ThreadContext {
+        std::array<std::uint32_t, 32> gpr{};
+        std::uint32_t pc{0};
+        std::uint32_t hi{0};
+        std::uint32_t lo{0};
+        std::array<float, 128> vfpu_registers{};
+        std::array<std::uint32_t, 16> vfpu_control{};
+        bool vfpu_condition{false};
+        VfpuSourcePrefix source_prefix{};
+        VfpuDestPrefix dest_prefix{};
+        bool source_prefix_active{false};
+        bool dest_prefix_active{false};
+    };
 
 struct Thread {
     std::uint32_t uid{0};

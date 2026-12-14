@@ -112,6 +112,14 @@ void VfpuExecutor::clear_prefixes() noexcept {
     dest_prefix_active_ = false;
 }
 
+void VfpuExecutor::restore_prefixes(const VfpuSourcePrefix& source, const VfpuDestPrefix& dest,
+                                    bool source_active, bool dest_active) noexcept {
+    source_prefix_ = source;
+    dest_prefix_ = dest;
+    source_prefix_active_ = source_active;
+    dest_prefix_active_ = dest_active;
+}
+
 void VfpuExecutor::note_unimplemented(const VfpuInstruction& instruction, std::uint32_t program_counter) {
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "%s@%08X", instruction.name, program_counter);
@@ -326,8 +334,8 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
     case VfpuOpcode::VnSin:
     case VfpuOpcode::VRexp2: {
         for (std::uint8_t lane = 0; lane < size; ++lane) {
-            const float source = instruction.dest_is_constant ? table_constant(instruction.constant_index)
-                                                          : read_lane(instruction.vt, lane);
+                const float source = instruction.dest_is_constant ? table_constant(instruction.constant_index)
+                                                              : read_lane(instruction.vs, lane);
             float result = source;
             switch (instruction.opcode) {
             case VfpuOpcode::VMov: result = source; break;
@@ -363,11 +371,43 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
         return true;
     }
     case VfpuOpcode::Vf2iz:
-    case VfpuOpcode::Vf2in: {
+    case VfpuOpcode::Vf2in:
+    case VfpuOpcode::Vf2iu:
+    case VfpuOpcode::Vf2id: {
         for (std::uint8_t lane = 0; lane < size; ++lane) {
             const float source = read_lane(instruction.vs, lane);
-            const float rounded = instruction.opcode == VfpuOpcode::Vf2in ? std::round(source) : std::trunc(source);
+            float rounded = std::trunc(source);
+            if (instruction.opcode == VfpuOpcode::Vf2in) rounded = std::round(source);
+            else if (instruction.opcode == VfpuOpcode::Vf2iu) rounded = std::ceil(source);
+            else if (instruction.opcode == VfpuOpcode::Vf2id) rounded = std::floor(source);
             vfpu_.set_s(vfpu_lane_index(instruction.vd, lane), static_cast<float>(rounded));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vt4444:
+    case VfpuOpcode::Vt5551:
+    case VfpuOpcode::Vt5650: {
+        // Two ABGR8888 pixels per output word, low pixel first. The alpha channel
+        // is dropped entirely by the 5650 form, which is what the hardware does.
+        const auto convert = [this, &instruction](std::uint32_t pixel) -> std::uint32_t {
+            const std::uint32_t a = (pixel >> 24) & 0xFFu;
+            const std::uint32_t b = (pixel >> 16) & 0xFFu;
+            const std::uint32_t g = (pixel >> 8) & 0xFFu;
+            const std::uint32_t r = pixel & 0xFFu;
+            switch (instruction.opcode) {
+            case VfpuOpcode::Vt4444:
+                return ((a >> 4) << 12) | ((b >> 4) << 8) | ((g >> 4) << 4) | (r >> 4);
+            case VfpuOpcode::Vt5551:
+                return ((a >> 7) << 15) | ((b >> 3) << 10) | ((g >> 3) << 5) | (r >> 3);
+            default:
+                return ((b >> 3) << 11) | ((g >> 2) << 5) | (r >> 3);
+            }
+        };
+        for (int word = 0; word < 2; ++word) {
+            const std::uint32_t low = vfpu_.bits(vfpu_lane_index(instruction.vs, word * 2));
+            const std::uint32_t high = vfpu_.bits(vfpu_lane_index(instruction.vs, word * 2 + 1));
+            vfpu_.set_bits(vfpu_lane_index(instruction.vd, word), convert(low) | (convert(high) << 16));
         }
         clear_prefixes();
         return true;
@@ -381,8 +421,12 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
         return true;
     }
     case VfpuOpcode::Vcmov: {
+        // Bit 6 of the selector means "test each lane's own condition bit", which
+        // the single condition register cannot express; the whole-register bit is
+        // used instead and the two forms agree whenever the flag is uniform.
+        const bool condition = instruction.when_false ? !vfpu_.condition() : vfpu_.condition();
         for (std::uint8_t lane = 0; lane < size; ++lane) {
-            if (vfpu_.condition()) write_lane(instruction.vd, lane, read_lane(instruction.vs, lane));
+            if (condition) write_lane(instruction.vd, lane, read_lane(instruction.vs, lane));
         }
         clear_prefixes();
         return true;

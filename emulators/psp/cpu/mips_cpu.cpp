@@ -287,6 +287,13 @@ CpuFault MipsCpu::step() {
             outgoing.pc = pc_;
             outgoing.hi = hi_;
             outgoing.lo = lo_;
+            outgoing.vfpu_registers = vfpu_.registers();
+            outgoing.vfpu_control = vfpu_.control_array();
+            outgoing.vfpu_condition = vfpu_.condition();
+            outgoing.source_prefix = vfpu_exec_.source_prefix();
+            outgoing.dest_prefix = vfpu_exec_.dest_prefix();
+            outgoing.source_prefix_active = vfpu_exec_.has_source_prefix();
+            outgoing.dest_prefix_active = vfpu_exec_.has_dest_prefix();
             const std::uint32_t generation = kernel_->context_generation();
             kernel_->store_current_context(outgoing);
 
@@ -301,6 +308,13 @@ CpuFault MipsCpu::step() {
                     next_pc_ = pc_ + 4u;
                     hi_ = resumed->context.hi;
                     lo_ = resumed->context.lo;
+                    vfpu_.set_registers(resumed->context.vfpu_registers);
+                    vfpu_.set_control_array(resumed->context.vfpu_control);
+                    vfpu_.set_condition(resumed->context.vfpu_condition);
+                    vfpu_exec_.restore_prefixes(resumed->context.source_prefix,
+                                                resumed->context.dest_prefix,
+                                                resumed->context.source_prefix_active,
+                                                resumed->context.dest_prefix_active);
                     branch_scheduled_ = false;
                     in_delay_slot_ = false;
                 } else {

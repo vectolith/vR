@@ -126,12 +126,12 @@ int main() {
     expect(vfpu.s(0) == 1.0f && vfpu.s(1) == 2.0f && vfpu.s(2) == 3.0f && vfpu.s(3) == 4.0f, "lv.q lane values");
 
     // vrcp.p S000, S100.
-    const std::uint32_t rcp_word = (0x34u << 26) | (10u << 16) | (1u << 15) | (1u << 7);
+    const std::uint32_t rcp_word = (0x34u << 26) | (16u << 16) | (1u << 15) | (10u << 8) | (1u << 7);
     const auto rcp = decode_vfpu(rcp_word);
     expect(rcp.has_value() && rcp->opcode == VfpuOpcode::VRcp, "vrcp decodes");
     vfpu.set_s(10, 4.0f);
     vfpu.set_s(11, 2.0f);
-    expect(vfpu_lane_index(rcp->vt, 0) == 10, "single-source operand uses a five-bit field");
+    expect(vfpu_lane_index(rcp->vs, 0) == 10, "single-source operand uses the vs field");
     expect(executor.execute(*rcp, 0x1018u), "vrcp executes");
     expect(vfpu.s(0) == 0.25f && vfpu.s(1) == 0.5f, "vrcp lanes");
 

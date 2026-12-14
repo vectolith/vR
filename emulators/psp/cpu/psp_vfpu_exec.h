@@ -32,7 +32,13 @@ public:
     void set_dest_prefix(const VfpuDestPrefix& prefix) noexcept { dest_prefix_ = prefix; }
     [[nodiscard]] bool has_source_prefix() const noexcept { return source_prefix_active_; }
     [[nodiscard]] bool has_dest_prefix() const noexcept { return dest_prefix_active_; }
-    void clear_prefixes() noexcept;
+        void clear_prefixes() noexcept;
+        // Prefix state belongs to the running thread: a half-applied prefix must
+        // not survive a context switch and land on another thread's instruction.
+        [[nodiscard]] const VfpuSourcePrefix& source_prefix() const noexcept { return source_prefix_; }
+        [[nodiscard]] const VfpuDestPrefix& dest_prefix() const noexcept { return dest_prefix_; }
+        void restore_prefixes(const VfpuSourcePrefix& source, const VfpuDestPrefix& dest,
+                              bool source_active, bool dest_active) noexcept;
 
     [[nodiscard]] const std::vector<std::string>& unimplemented() const noexcept { return unimplemented_; }
     [[nodiscard]] int unimplemented_count() const noexcept { return static_cast<int>(unimplemented_.size()); }

@@ -11,10 +11,11 @@ namespace vr::psp {
 // also views them as eight 4x4 matrices (M000..M733) for the matrix ops, and as
 // 32-bit integers through the MTV/MFV transfers. This class owns that state and
 // the arithmetic; instruction decode lives with the CPU.
-class Vfpu {
-public:
-    static constexpr int kRegisterCount = 128;
-    static constexpr int kMatrixCount = 8;
+    class Vfpu {
+    public:
+        static constexpr int kRegisterCount = 128;
+        static constexpr int kMatrixCount = 8;
+        static constexpr int kControlCount = 16;
 
     void reset() noexcept;
 
@@ -73,9 +74,15 @@ public:
     [[nodiscard]] std::uint32_t control(int index) const noexcept;
     void set_control(int index, std::uint32_t value) noexcept;
 
-private:
-    static constexpr int kControlCount = 16;
-    std::array<float, kRegisterCount> registers_{};
+        // Whole-file access, used to save and restore the registers across a
+        // thread switch. The VFPU is per-thread state on the Allegrex.
+        [[nodiscard]] const std::array<float, kRegisterCount>& registers() const noexcept { return registers_; }
+        void set_registers(const std::array<float, kRegisterCount>& registers) noexcept { registers_ = registers; }
+        [[nodiscard]] const std::array<std::uint32_t, kControlCount>& control_array() const noexcept { return control_; }
+        void set_control_array(const std::array<std::uint32_t, kControlCount>& control) noexcept { control_ = control; }
+
+    private:
+        std::array<float, kRegisterCount> registers_{};
     std::array<std::uint32_t, kControlCount> control_{};
     bool condition_{false};
 };

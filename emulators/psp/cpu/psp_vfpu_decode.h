@@ -45,6 +45,7 @@ enum class VfpuOpcode : std::uint8_t {
     Vmmul, Vtfm2, Vtfm3, Vtfm4, Vhtfm2, Vhtfm3, Vhtfm4,
     Vmscl, Vcrsp, Vqmul, Vmmov, Vrot,
     Vsrt1, Vsrt2, Vbfy1, Vbfy2, Vocp, Vsocp, Vfad, Vavg, Vsrt3, Vsrt4, Vsgn,
+    Vt4444, Vt5551, Vt5650,
     Vpfxs, Vpfxt, Vpfxd, Viim, Vfim,
     LvS, LvQ, SvS, SvQ,
     Vflush, Vsync, Vnop,
@@ -60,9 +61,10 @@ struct VfpuInstruction {
     VectorOperand vt{};
     MatrixSize matrix_size{MatrixSize::Two};
     bool homogeneous{false};
+    // Conditional moves: set when the move happens on a clear condition bit.
+    bool when_false{false};
     bool dest_is_constant{false};
     std::uint8_t constant_index{0};
-    std::uint8_t write_back{0};
     std::int16_t immediate{0};
     bool has_immediate{false};
     // Memory operations address GPR[gpr_base] + offset.

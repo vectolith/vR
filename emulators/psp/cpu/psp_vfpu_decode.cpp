@@ -21,6 +21,10 @@ constexpr std::uint8_t size_bit_b(std::uint32_t word) { return (word >> 15) & 1u
     return VectorOperand{address_from_field(field), size, transposed};
 }
 
+[[nodiscard]] VectorOperand operand_from_index(std::uint32_t field, std::uint8_t size) {
+    return VectorOperand{address_from_field(field & 0x7Fu), size, false};
+}
+
 [[nodiscard]] std::uint8_t vector_size(std::uint32_t word) {
     return static_cast<std::uint8_t>(1u + size_bit_a(word) + 2u * size_bit_b(word));
 }
@@ -96,6 +100,11 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
     const std::uint32_t primary = (word >> 26) & 0x3Fu;
     const std::uint8_t size = vector_size(word);
 
+    // The three synchronisation nops are full 32-bit opcodes, not bitfields.
+    if (word == 0xFFFF0000u) return make(word, {VfpuOpcode::Vnop, "vnop"}, size);
+    if (word == 0xFFFF0320u) return make(word, {VfpuOpcode::Vsync, "vsync"}, size);
+    if (word == 0xFFFF040Du) return make(word, {VfpuOpcode::Vflush, "vflush"}, size);
+
     if (primary == 0x18u) {
         switch ((word >> 23) & 7u) {
         case 0: return make(word, {VfpuOpcode::VAdd, "vadd"}, size);
@@ -130,30 +139,68 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
     if (primary == 0x34u) {
         const std::uint32_t sub = (word >> 21) & 0x1Fu;
         const std::uint32_t inner = (word >> 16) & 0x1Fu;
+        // The 0x34 family carries a three-bit opcode above the register fields.
+        // These three values are separate sub-tables, not unary slots.
+        const std::uint32_t sub3 = (word >> 23) & 7u;
+        // vwbn has an eight-bit opcode, so its immediate's top bit overlaps the
+        // opcode field; it is matched on the whole byte rather than on sub3.
+        if (((word >> 24) & 0xFFu) == 0xD3u) {
+            VfpuInstruction out = make(word, {VfpuOpcode::Vwbn, "vwbn"}, size);
+            out.has_immediate = true;
+            out.immediate = static_cast<std::int16_t>((word >> 16) & 0xFFu);
+            return out;
+        }
+        if (sub3 == 4u || sub3 == 5u) {
+            const std::uint32_t selector = (word >> 16) & 0x1Fu;
+            if (sub3 == 4u) {
+                switch (selector) {
+                case 16: return make(word, {VfpuOpcode::Vf2in, "vf2in"}, size);
+                case 17: return make(word, {VfpuOpcode::Vf2iz, "vf2iz"}, size);
+                case 18: return make(word, {VfpuOpcode::Vf2iu, "vf2iu"}, size);
+                case 19: return make(word, {VfpuOpcode::Vf2id, "vf2id"}, size);
+                default: return std::nullopt;
+                }
+            }
+            if (sub3 == 5u) {
+                if (((word >> 20) & 7u) == 2u) {
+                    // Conditional move: bit 19 selects move-on-false or move-on-true
+                    // and bits 18..16 name the condition bit (6 means per lane).
+                    VfpuInstruction out = make(word, {VfpuOpcode::Vcmov, "vcmovt"}, size);
+                    const bool when_false = (word & 0x80000u) != 0;
+                    out.name = when_false ? "vcmovf" : "vcmovt";
+                    out.has_immediate = true;
+                    out.immediate = static_cast<std::int16_t>((word >> 16) & 7u);
+                    out.when_false = when_false;
+                    return out;
+                }
+                if (selector == 20u) return make(word, {VfpuOpcode::Vi2f, "vi2f"}, size);
+                return std::nullopt;
+            }
+        }
         if (sub == 0u) {
             struct Named2 { VfpuOpcode opcode; const char* name; };
-            static const Named2 singleSource[32] = {
-                {VfpuOpcode::VMov, "vmov"}, {VfpuOpcode::VAbs, "vabs"}, {VfpuOpcode::VNeg, "vneg"},
-                {VfpuOpcode::VIdt, "vidt"}, {VfpuOpcode::VSat0, "vsat0"}, {VfpuOpcode::VSat1, "vsat1"},
-                {VfpuOpcode::VZero, "vzero"}, {VfpuOpcode::VOne, "vone"},
-                {VfpuOpcode::Invalid, "invalid"}, {VfpuOpcode::Invalid, "invalid"},
-                {VfpuOpcode::VRcp, "vrcp"}, {VfpuOpcode::VRsq, "vrsq"}, {VfpuOpcode::VSin, "vsin"},
-                {VfpuOpcode::VCos, "vcos"}, {VfpuOpcode::VExp2, "vexp2"}, {VfpuOpcode::VLog2, "vlog2"},
-                {VfpuOpcode::VSqrt, "vsqrt"}, {VfpuOpcode::VAsin, "vasin"}, {VfpuOpcode::VnRcp, "vnrcp"},
-                {VfpuOpcode::Invalid, "invalid"}, {VfpuOpcode::VnSin, "vnsin"},
-                {VfpuOpcode::Invalid, "invalid"}, {VfpuOpcode::VRexp2, "vrexp2"},
-            };
-            if (inner >= 24u) return std::nullopt;
+                // The single-source slots, exactly as the hardware numbers them.
+                // Slots 29..31 are invalid and slots 8..15 are reserved.
+                static const Named2 singleSource[32] = {
+                    {VfpuOpcode::VMov, "vmov"}, {VfpuOpcode::VAbs, "vabs"}, {VfpuOpcode::VNeg, "vneg"},
+                    {VfpuOpcode::VIdt, "vidt"}, {VfpuOpcode::VSat0, "vsat0"}, {VfpuOpcode::VSat1, "vsat1"},
+                    {VfpuOpcode::VZero, "vzero"}, {VfpuOpcode::VOne, "vone"},
+                    {VfpuOpcode::Invalid, "reserved"}, {VfpuOpcode::Invalid, "reserved"},
+                    {VfpuOpcode::Invalid, "reserved"}, {VfpuOpcode::Invalid, "reserved"},
+                    {VfpuOpcode::Invalid, "reserved"}, {VfpuOpcode::Invalid, "reserved"},
+                    {VfpuOpcode::Invalid, "reserved"}, {VfpuOpcode::Invalid, "reserved"},
+                    {VfpuOpcode::VRcp, "vrcp"}, {VfpuOpcode::VRsq, "vrsq"}, {VfpuOpcode::VSin, "vsin"},
+                    {VfpuOpcode::VCos, "vcos"}, {VfpuOpcode::VExp2, "vexp2"}, {VfpuOpcode::VLog2, "vlog2"},
+                    {VfpuOpcode::VSqrt, "vsqrt"}, {VfpuOpcode::VAsin, "vasin"},
+                    {VfpuOpcode::VnRcp, "vnrcp"}, {VfpuOpcode::Invalid, "reserved"},
+                    {VfpuOpcode::VnSin, "vnsin"}, {VfpuOpcode::Invalid, "reserved"},
+                    {VfpuOpcode::VRexp2, "vrexp2"},
+                    {VfpuOpcode::Invalid, "invalid"}, {VfpuOpcode::Invalid, "invalid"},
+                    {VfpuOpcode::Invalid, "invalid"},
+                };
+            // Every single-source operation takes its source from the normal vs field
+            // at bits 8..14. Bits 16..20 are the opcode slot, not an address.
             VfpuInstruction out = make(word, {singleSource[inner].opcode, singleSource[inner].name}, size);
-            // Single-source operations address the source with five bits: a matrix
-            // and a row, with the column fixed at zero.
-            out.vs = VectorOperand{VectorAddress{0, static_cast<std::uint8_t>((word >> 18) & 7u),
-                                                 static_cast<std::uint8_t>((word >> 16) & 3u)}, size, false};
-            out.vt = out.vs;
-            out.dest_is_constant = (word & 0x10000u) != 0;
-            if (out.dest_is_constant) {
-                out.constant_index = static_cast<std::uint8_t>((word >> 16) & 0x1Fu);
-            }
             return out.valid ? std::optional<VfpuInstruction>(out) : std::nullopt;
         }
         if (sub == 1u) {
@@ -190,6 +237,9 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             case 8: return make(word, {VfpuOpcode::Vsrt3, "vsrt3"}, size);
             case 9: return make(word, {VfpuOpcode::Vsrt4, "vsrt4"}, size);
             case 10: return make(word, {VfpuOpcode::Vsgn, "vsgn"}, size);
+            case 25: return make(word, {VfpuOpcode::Vt4444, "vt4444"}, 4);
+            case 26: return make(word, {VfpuOpcode::Vt5551, "vt5551"}, 4);
+            case 27: return make(word, {VfpuOpcode::Vt5650, "vt5650"}, 4);
             case 16:
             case 17: {
                 // The control transfers live in this slot and move whole quads.
@@ -219,29 +269,7 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             out.constant_index = static_cast<std::uint8_t>(inner);
             return out;
         }
-        switch (sub) {
-        case 8: return make(word, {VfpuOpcode::Vf2in, "vf2in"}, size);
-        case 9: return make(word, {VfpuOpcode::Vf2iz, "vf2iz"}, size);
-        case 10: return make(word, {VfpuOpcode::Vf2iu, "vf2iu"}, size);
-        case 11: return make(word, {VfpuOpcode::Vf2id, "vf2id"}, size);
-        case 12: return make(word, {VfpuOpcode::Vi2f, "vi2f"}, size);
-        case 13: return make(word, {VfpuOpcode::Vcmov, "vcmov"}, size);
-        case 24:
-        case 25:
-        case 26:
-        case 27:
-        case 28:
-        case 29:
-        case 30:
-        case 31: {
-            // The whole eight-bit immediate is the target exponent.
-            VfpuInstruction out = make(word, {VfpuOpcode::Vwbn, "vwbn"}, size);
-            out.has_immediate = true;
-            out.immediate = static_cast<std::int16_t>((word >> 16) & 0xFFu);
-            return out;
-        }
-        default: return std::nullopt;
-        }
+        return std::nullopt;
     }
     if (primary == 0x37u) {
         const std::uint32_t sub = (word >> 23) & 7u;
@@ -261,12 +289,13 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
         }
     }
     if (primary == 0x3Cu) {
-        const std::uint32_t sub = (word >> 21) & 0x1Fu;
+        // The matrix and transform table is selected by the three opcode bits; the
+        // register fields below them carry the matrix/vector operands, so reading
+        // them into the selector would mis-decode every instruction whose rt field
+        // has its top bits set.
+        const std::uint32_t sub = (word >> 23) & 7u;
         switch (sub) {
-        case 0:
-        case 1:
-        case 2:
-        case 3: {
+        case 0: {
             VfpuInstruction out = make(word, {VfpuOpcode::Vmmul, "vmmul"}, size);
             out.matrix_size = matrix_size(word);
             out.vd = operand(word, 0, 4, false);
@@ -274,21 +303,12 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             out.vt = operand(word, 16, 4, false);
             return out;
         }
-        case 4:
-        case 5:
-        case 6:
-        case 7:
-        case 8:
-        case 9:
-        case 10:
-        case 11:
-        case 12:
-        case 13:
-        case 14:
-        case 15: {
-            // Transform: the vector size lives in bits 23 and 24.
-            const std::uint32_t d = (word >> 23) & 3u;
-            const std::uint8_t lanes = static_cast<std::uint8_t>(2u + (d & 1u) + 2u * ((d >> 1) & 1u));
+        case 1:
+        case 2:
+        case 3: {
+            // Transform: the opcode selects the matrix order, and the size bits say
+            // whether the transform is homogeneous.
+            const std::uint8_t lanes = static_cast<std::uint8_t>(sub + 1u);
             const std::uint8_t suffix = size;
             VfpuInstruction out = make(word, {VfpuOpcode::Vtfm4, "vtfm4"}, lanes);
             out.matrix_size = MatrixSize::Four;
@@ -314,18 +334,12 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             out.vt = operand(word, 16, lanes);
             return out;
         }
-        case 16:
-        case 17:
-        case 18:
-        case 19: {
+        case 4: {
             VfpuInstruction out = make(word, {VfpuOpcode::Vmscl, "vmscl"}, size);
             out.matrix_size = matrix_size(word);
             return out;
         }
-        case 20:
-        case 21:
-        case 22:
-        case 23: {
+        case 5: {
             // vcrsp.t and vqmul.q share this opcode; the vector size picks one.
             const bool quaternion = size == 4u;
             VfpuInstruction out = quaternion ? make(word, {VfpuOpcode::Vqmul, "vqmul.q"}, 4)
@@ -333,29 +347,40 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             out.matrix_size = matrix_size(word);
             return out;
         }
-        case 28: {
-            VfpuInstruction out = make(word, {VfpuOpcode::Vmmov, "vmmov"}, 4);
-            out.matrix_size = matrix_size(word);
-            return out;
-        }
-        case 29: {
-            // Rotation row: the angle is one lane of vs and bits 20..16 decide
+        case 7: {
+            // Matrix initialisers and moves share this opcode and are told apart by
+            // the low bits of the rt field. Anything above them is the rotation
+            // form, whose sine/cosine selector lives in the same bits.
+            const std::uint32_t selector = (word >> 16) & 0x7Fu;
+            switch (selector) {
+            case 0: {
+                VfpuInstruction out = make(word, {VfpuOpcode::Vmmov, "vmmov"}, 4);
+                out.matrix_size = matrix_size(word);
+                return out;
+            }
+            case 3: {
+                VfpuInstruction out = make(word, {VfpuOpcode::VMidt, "vmidt"}, 4);
+                out.matrix_size = matrix_size(word);
+                return out;
+            }
+            case 6: {
+                VfpuInstruction out = make(word, {VfpuOpcode::VMzero, "vmzero"}, 4);
+                out.matrix_size = matrix_size(word);
+                return out;
+            }
+            case 7: {
+                VfpuInstruction out = make(word, {VfpuOpcode::VMone, "vmone"}, 4);
+                out.matrix_size = matrix_size(word);
+                return out;
+            }
+            default: break;
+            }
+            // Rotation row: the angle is one lane of vs and the selector decides
             // which output lanes carry sine, cosine or zero.
             VfpuInstruction out = make(word, {VfpuOpcode::Vrot, "vrot"}, size);
-            out.matrix_size = matrix_size(word);
             out.has_immediate = true;
-            out.immediate = static_cast<std::int16_t>((word >> 16) & 0x1Fu);
+            out.immediate = static_cast<std::int16_t>(selector & 0x1Fu);
             out.vs = VectorOperand{out.vs.base, 1, false};
-            return out;
-        }
-        case 30: {
-            VfpuInstruction out = make(word, {VfpuOpcode::VMidt, "vmidt"}, 4);
-            out.matrix_size = matrix_size(word);
-            return out;
-        }
-        case 31: {
-            VfpuInstruction out = make(word, {VfpuOpcode::VMzero, "vmzero"}, 4);
-            out.matrix_size = matrix_size(word);
             return out;
         }
         default: return std::nullopt;
@@ -368,11 +393,15 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
                                   : make(word, {primary == 0x3Au ? VfpuOpcode::SvS : VfpuOpcode::SvQ,
                                                 primary == 0x3Au ? "sv.s" : "sv.q"}, size);
         out.gpr_base = static_cast<std::uint8_t>((word >> 21) & 0x1Fu);
+        // The offset field is 16 bits wide but its low two bits are never offset:
+        // bit 0 is the seventh bit of the vector register, which is why lv/sv can
+        // name all 128 VFPU registers in a five-bit field.
         out.offset = static_cast<std::int16_t>(word & 0xFFFCu);
-        if (primary == 0x3Eu || primary == 0x36u) out.write_back = (word & 2u) ? 1u : 0u;
-        // The vector register lives in the vt field for loads/stores, always quad
-        // for the .q forms and single for the scalar forms.
-        out.vt = operand(word, 16, static_cast<std::uint8_t>(primary == 0x36u || primary == 0x3Eu ? 4 : 1));
+        // Loads and stores always move a full quad for the .q forms and one lane
+        // for the scalar forms, whatever the size bits inside vt say.
+        const std::uint8_t store_size = static_cast<std::uint8_t>(primary == 0x36u || primary == 0x3Eu ? 4 : 1);
+        const std::uint8_t store_index = static_cast<std::uint8_t>(((word >> 16) & 0x1Fu) | ((word & 1u) << 5));
+        out.vt = operand_from_index(store_index, store_size);
         return out;
     }
     if (primary == 0x3Fu) return make(word, {VfpuOpcode::Vflush, "vflush"}, 1);
