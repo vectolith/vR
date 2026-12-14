@@ -8,6 +8,9 @@
 #include <sys/stat.h>
 #include <system_error>
 
+#include <filesystem>
+#include <sys/statvfs.h>
+
 namespace vr::psp {
 namespace {
 
@@ -276,6 +279,63 @@ std::int32_t Vfs::getstat(const std::string& guest_path, VfsStat& status) {
     }
     status.modified_unix = to_unix(std::filesystem::last_write_time(host_path, ignored));
     return 0;
+}
+
+
+std::int32_t Vfs::make_directory(const std::string& guest_path) {
+    if (!mounted()) return kErrorNotFound;
+    std::string host_path;
+    if (!resolve(guest_path, host_path)) return kErrorNotFound;
+    std::error_code error;
+    if (!std::filesystem::create_directory(host_path, error)) return error ? kErrorIo : kErrorAlreadyExists;
+    return 0;
+}
+
+std::int32_t Vfs::remove_directory(const std::string& guest_path) {
+    if (!mounted()) return kErrorNotFound;
+    std::string host_path;
+    if (!resolve(guest_path, host_path)) return kErrorNotFound;
+    if (host_path == root_) return kErrorInvalidArgument;
+    std::error_code error;
+    if (!std::filesystem::is_directory(host_path, error)) return kErrorNotDirectory;
+    if (!std::filesystem::remove(host_path, error)) return error ? kErrorIo : kErrorNotFound;
+    return 0;
+}
+
+std::int32_t Vfs::remove_file(const std::string& guest_path) {
+    if (!mounted()) return kErrorNotFound;
+    std::string host_path;
+    if (!resolve(guest_path, host_path)) return kErrorNotFound;
+    std::error_code error;
+    // A file open through a handle keeps its own descriptor, so the entry can go.
+    if (std::filesystem::is_directory(host_path, error)) return kErrorIsDirectory;
+    if (!std::filesystem::remove(host_path, error)) return error ? kErrorIo : kErrorNotFound;
+    return 0;
+}
+
+std::int32_t Vfs::rename(const std::string& guest_path, const std::string& new_guest_path) {
+    if (!mounted()) return kErrorNotFound;
+    std::string from;
+    std::string to;
+    if (!resolve(guest_path, from) || !resolve(new_guest_path, to)) return kErrorNotFound;
+    std::error_code error;
+    std::filesystem::rename(from, to, error);
+    if (error) return error == std::errc::file_exists ? kErrorAlreadyExists : kErrorIo;
+    return 0;
+}
+
+std::uint64_t Vfs::free_bytes() const {
+    if (!mounted()) return 0;
+    struct statvfs info {};
+    if (::statvfs(root_.c_str(), &info) != 0) return 0;
+    return static_cast<std::uint64_t>(info.f_bavail) * static_cast<std::uint64_t>(info.f_frsize);
+}
+
+std::uint64_t Vfs::total_bytes() const {
+    if (!mounted()) return 0;
+    struct statvfs info {};
+    if (::statvfs(root_.c_str(), &info) != 0) return 0;
+    return static_cast<std::uint64_t>(info.f_blocks) * static_cast<std::uint64_t>(info.f_frsize);
 }
 
 } // namespace vr::psp

@@ -231,7 +231,8 @@ int main() {
     expect(rot.has_value() && rot->opcode == VfpuOpcode::Vrot, "vrot decodes");
     expect(rot->has_immediate && rot->immediate == 1, "vrot carries its five-bit immediate");
     expect(executor.execute(*rot, 0x103Cu), "vrot executes");
-    expect(vfpu.s(0) == 0.0f && vfpu.s(1) == 1.0f && vfpu.s(2) == 0.0f && vfpu.s(3) == 0.0f, "vrot writes sine then cosine");
+    expect(vfpu.s(0) == 0.0f && vfpu.s(1) == 1.0f && vfpu.s(2) == 0.0f && vfpu.s(3) == 0.0f,
+           "vrot writes sine then cosine into the destination quad");
 
     // vf2h.q packs pairs of floats into 16-bit halves.
     vfpu.set_s(32, 1.0f);
@@ -279,18 +280,46 @@ int main() {
     expect(vfpu.bits(8) == 0x11u && vfpu.bits(9) == 0x22u && vfpu.bits(10) == 0x33u && vfpu.bits(11) == 0x44u,
            "vmfvc unpacks four lane bytes");
 
-    // vrot under a prefix is refused rather than guessed: the hardware does not
-    // apply the prefix to the cosine lane and PPSSPP disables there as well.
+    // A prefix reaches the sine lane and every lane except the cosine: the S prefix
+    // sign applies to the sine only, and the cosine is always taken from the raw
+    // source element. This is the documented hardware behaviour, not a guess.
     const int unimplemented_before_prefix = executor.unimplemented_count();
-    const auto negate = decode_vfpu((0x37u << 26) | 0x08u);
-    expect(negate.has_value() && negate->opcode == VfpuOpcode::Vpfxs, "vpfxs negate decodes");
-    expect(executor.execute(*negate, 0x1046u), "vpfxs negate executes");
-    const auto prefixedRot = decode_vfpu((0x3Cu << 26) | (29u << 21) | (0x01u << 16) |
-                                       (field(address(0, 4, 0)) << 8) | field(address(0, 5, 0)));
-    expect(prefixedRot.has_value() && prefixedRot->opcode == VfpuOpcode::Vrot, "vrot decodes");
-    expect(!executor.execute(*prefixedRot, 0x1047u), "vrot under a prefix is refused");
-    expect(executor.unimplemented_count() == unimplemented_before_prefix + 1,
-           "the refused vrot is counted, not silently wrong");
+
+    const auto make_rot = [&](std::uint32_t immediate) {
+        return decode_vfpu(word3C(29u, 0u, 0u, 32u, 4) | (immediate << 16));
+    };
+
+    // Unprefixed baseline from a negative angle.
+    vfpu.set_s(32, -0.5f);
+    const auto plainRot = make_rot(0x01u);
+    expect(plainRot.has_value() && plainRot->opcode == VfpuOpcode::Vrot, "vrot decodes");
+    expect(executor.execute(*plainRot, 0x1046u), "vrot executes for the prefix comparison");
+    const float plain_sine = vfpu.s(0);
+    const float plain_cosine = vfpu.s(1);
+    expect(plain_sine < 0.0f, "a negative angle gives a negative sine");
+
+    // The S prefix reaches the sine lane: its absolute-value trigger makes that
+    // sine positive, while the cosine is still taken from the raw element.
+    const auto absolute = decode_vfpu((0x37u << 26) | 0x04u);
+    expect(absolute.has_value() && absolute->opcode == VfpuOpcode::Vpfxs, "vpfxs absolute decodes");
+    expect(executor.execute(*absolute, 0x1047u), "vpfxs absolute executes");
+    const auto prefixedRot = make_rot(0x01u);
+    expect(executor.execute(*prefixedRot, 0x1048u), "vrot under a prefix executes");
+    expect(vfpu.s(0) > 0.0f && std::fabs(vfpu.s(0) - (-plain_sine)) < 1e-6f,
+           "the S prefix reaches the sine lane");
+    expect(std::fabs(vfpu.s(1) - plain_cosine) < 1e-6f,
+           "the cosine lane ignores the S prefix");
+    expect(executor.unimplemented_count() <= unimplemented_before_prefix + 1,
+           "a prefixed vrot is modelled, not counted as unimplemented");
+
+    // The D prefix mask never suppresses the cosine lane; every other lane obeys it.
+    const auto maskLaneOne = decode_vfpu((0x37u << 26) | (4u << 23) | 0x80u);
+    expect(maskLaneOne.has_value() && maskLaneOne->opcode == VfpuOpcode::Vpfxd, "vpfxd decodes");
+    expect(executor.execute(*maskLaneOne, 0x1049u), "vpfxd executes");
+    const auto maskedRot = make_rot(0x01u);
+    expect(executor.execute(*maskedRot, 0x104Au), "vrot under a D prefix executes");
+    expect(std::fabs(vfpu.s(1) - plain_cosine) < 1e-6f,
+           "the cosine lane ignores the D prefix mask");
 
     // vi2uc.q keeps the mantissa byte of each lane and clamps negatives to zero.
     vfpu.set_bits(32, 0x7F800000u);

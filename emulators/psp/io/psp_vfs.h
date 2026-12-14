@@ -70,7 +70,19 @@ public:
         [[nodiscard]] std::int32_t dread(std::int32_t handle, VfsDirEntry& entry);
         [[nodiscard]] std::int32_t dclose(std::int32_t handle);
 
-        [[nodiscard]] std::int32_t getstat(const std::string& guest_path, VfsStat& status);
+            [[nodiscard]] std::int32_t getstat(const std::string& guest_path, VfsStat& status);
+
+            // Namespace changes. Each returns 0 or a negative error code, and every
+            // one of them refuses a path that escapes the mount root.
+            [[nodiscard]] std::int32_t make_directory(const std::string& guest_path);
+            [[nodiscard]] std::int32_t remove_directory(const std::string& guest_path);
+            [[nodiscard]] std::int32_t remove_file(const std::string& guest_path);
+            [[nodiscard]] std::int32_t rename(const std::string& guest_path, const std::string& new_guest_path);
+
+            // Space behind the mount, for the memory-stick devctl. A host path that
+            // cannot be statvfs'd reports zero rather than a fabricated figure.
+            [[nodiscard]] std::uint64_t free_bytes() const;
+            [[nodiscard]] std::uint64_t total_bytes() const;
 
     [[nodiscard]] std::size_t open_handle_count() const noexcept { return handles_.size(); }
 

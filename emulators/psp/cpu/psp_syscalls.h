@@ -60,9 +60,27 @@ enum VrSyscall : std::uint32_t {
     kVrSyscallCreateCallback = 47,
     kVrSyscallNotifyCallback = 48,
     kVrSyscallDeleteCallback = 49,
-    kVrSyscallSetAlarm = 50,
-    kVrSyscallCancelAlarm = 51,
-    kVrSyscallCount = 52
+        kVrSyscallSetAlarm = 50,
+        kVrSyscallCancelAlarm = 51,
+        kVrSyscallQueryModuleInfo = 52,
+        kVrSyscallGetModuleIdList = 53,
+        kVrSyscallGetModuleIdByAddress = 54,
+        kVrSyscallIoMkdir = 55,
+        kVrSyscallIoRmdir = 56,
+        kVrSyscallIoRemove = 57,
+        kVrSyscallIoRename = 58,
+        kVrSyscallIoDevctl = 59,
+        kVrSyscallIoIoctl = 60,
+        kVrSyscallCreateVTimer = 61,
+        kVrSyscallSetVTimerTime = 62,
+        kVrSyscallStartVTimer = 63,
+        kVrSyscallStopVTimer = 64,
+        kVrSyscallDeleteVTimer = 65,
+        kVrSyscallRegisterSubIntrHandler = 66,
+        kVrSyscallReleaseSubIntrHandler = 67,
+        kVrSyscallEnableSubIntrHandler = 68,
+        kVrSyscallDisableSubIntrHandler = 69,
+        kVrSyscallCount = 70
 };
 
 } // namespace vr::psp

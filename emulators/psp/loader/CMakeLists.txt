@@ -1,7 +1,8 @@
 add_library(vr_psp_loader STATIC
                 psp_elf_imports.cpp
                 psp_nid.cpp
-            psp_elf_loader.cpp
+                psp_elf_loader.cpp
+                psp_prx.cpp
         psp_elf_relocations.cpp
 )
 

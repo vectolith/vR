@@ -21,5 +21,7 @@ inline constexpr std::int32_t kErrorIo = static_cast<std::int32_t>(0x8002FF05u);
 inline constexpr std::int32_t kErrorInvalidHandle = static_cast<std::int32_t>(0x8002FF06u);
     inline constexpr std::int32_t kErrorPermissionDenied = static_cast<std::int32_t>(0x8002FF07u);
     inline constexpr std::int32_t kErrorNotDirectory = static_cast<std::int32_t>(0x8002FF08u);
+    inline constexpr std::int32_t kErrorIsDirectory = static_cast<std::int32_t>(0x8002FF09u);
+    inline constexpr std::int32_t kErrorEncryptedModule = static_cast<std::int32_t>(0x8002FF0Au);
 
 } // namespace vr::psp

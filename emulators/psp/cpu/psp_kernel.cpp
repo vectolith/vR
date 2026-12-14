@@ -1,5 +1,7 @@
 #include "psp_kernel.h"
 
+#include <cstring>
+
 #include <ctime>
 
 #include <algorithm>
@@ -42,8 +44,9 @@ void PspKernel::reset() {
 std::uint32_t PspKernel::advance(std::uint64_t microseconds) {
     const std::uint32_t fired = timer_.advance(microseconds);
         cop0_.set_pending_mask(cop0_.pending_mask() | fired);
-        fire_due_alarms();
-        wake_expired_threads();
+            fire_due_alarms();
+            fire_due_vtimers(microseconds);
+            wake_expired_threads();
     // A timeout is a scheduling point: if the thread that was running is gone,
     // pick up whatever the clock just released; otherwise only preempt for a
     // strictly better priority.
@@ -573,13 +576,18 @@ std::uint32_t PspKernel::free_heap_bytes() const noexcept {
 
 // ---- modules ---------------------------------------------------------------
 
-std::uint32_t PspKernel::register_module(const std::string& name, std::uint32_t entry, std::uint32_t gp) {
+std::uint32_t PspKernel::register_module(const std::string& name, std::uint32_t entry, std::uint32_t gp,
+                                            std::uint32_t base_address, std::uint32_t image_size,
+                                            std::uint16_t attribute) {
     if (entry == 0) return 0;
     LoadedModule module{};
     module.uid = next_uid_++;
     module.name = name;
     module.entry = entry;
     module.gp = gp;
+    module.base_address = base_address;
+    module.image_size = image_size;
+    module.attribute = attribute;
     module.started = false;
     modules_.push_back(module);
     return modules_.back().uid;
@@ -1059,10 +1067,238 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
     case kVrSyscallUnloadModule:
         return {unload_module(a0) ? 0 : kErrorWouldBlock, true};
 
-    default:
-        ++unimplemented_syscalls_;
+
+        case kVrSyscallQueryModuleInfo:
+            return {query_module_info(a0, a1, a2) ? 0 : kErrorInvalidArgument, true};
+        case kVrSyscallGetModuleIdList:
+            return {static_cast<std::int32_t>(module_id_list(a1, a2)), true};
+        case kVrSyscallGetModuleIdByAddress:
+            return {static_cast<std::int32_t>(module_id_by_address(a0)), true};
+
+        case kVrSyscallIoMkdir:
+            return {vfs_.make_directory(read_c_string(a0)), true};
+        case kVrSyscallIoRmdir:
+            return {vfs_.remove_directory(read_c_string(a0)), true};
+        case kVrSyscallIoRemove:
+            return {vfs_.remove_file(read_c_string(a0)), true};
+        case kVrSyscallIoRename:
+            return {vfs_.rename(read_c_string(a0), read_c_string(a1)), true};
+        case kVrSyscallIoDevctl: {
+            // a1 is the command, a2 the output buffer and a3 its size. The
+            // memory-stick free-space command answers with two words: free bytes,
+            // then total bytes.
+            constexpr std::uint32_t kDevctlMemstickFreeSpace = 0x02425818u;
+            if (a1 != kDevctlMemstickFreeSpace) return {kErrorUnsupported, true};
+            if (a3 < 8u) return {kErrorInvalidArgument, true};
+            const std::uint32_t free_space = static_cast<std::uint32_t>(vfs_.free_bytes());
+            const std::uint32_t total_space = static_cast<std::uint32_t>(vfs_.total_bytes());
+            std::array<std::uint8_t, 8> out{};
+            std::memcpy(out.data(), &free_space, 4);
+            std::memcpy(out.data() + 4, &total_space, 4);
+            return {write_guest(a2, out.data(), 8u) ? 0 : kErrorInvalidArgument, true};
+        }
+        case kVrSyscallIoIoctl:
+            // Only commands vR can answer are accepted; anything else is reported
+            // as unsupported rather than answered with a fabricated success.
+            return {kErrorUnsupported, true};
+
+        case kVrSyscallCreateVTimer:
+            return {static_cast<std::int32_t>(create_vtimer(read_c_string(a0))), true};
+        case kVrSyscallSetVTimerTime: {
+            if (!set_vtimer(a0, a1)) return {kErrorNotFound, true};
+            // a2 and a3 arm the delivery: a handler to call, or zero for none.
+            if (VTimer* timer = find_vtimer(a0)) {
+                timer->handler = a2;
+                timer->argument = a3;
+            }
+            return {0, true};
+        }
+        case kVrSyscallStartVTimer:
+            return {start_vtimer(a0) ? 0 : kErrorNotFound, true};
+        case kVrSyscallStopVTimer:
+            return {stop_vtimer(a0) ? 0 : kErrorNotFound, true};
+        case kVrSyscallDeleteVTimer:
+            return {delete_vtimer(a0) ? 0 : kErrorNotFound, true};
+
+        case kVrSyscallRegisterSubIntrHandler:
+            return {static_cast<std::int32_t>(register_sub_intr_handler(a0, a1, a2)), true};
+        case kVrSyscallReleaseSubIntrHandler:
+            return {release_sub_intr_handler(a0) ? 0 : kErrorNotFound, true};
+        case kVrSyscallEnableSubIntrHandler:
+            return {set_sub_intr_enabled(a0, true) ? 0 : kErrorNotFound, true};
+        case kVrSyscallDisableSubIntrHandler:
+            return {set_sub_intr_enabled(a0, false) ? 0 : kErrorNotFound, true};
+        default:
+            ++unimplemented_syscalls_;
         return {kErrorUnsupported, false};
     }
+}
+
+
+// ---- module queries ----------------------------------------------------------
+
+bool PspKernel::query_module_info(std::uint32_t uid, std::uint32_t address, std::uint32_t size) {
+    const LoadedModule* module = find_module(uid);
+    if (module == nullptr) return false;
+    if (size < kModuleInfoSize) return false;
+    std::array<std::uint8_t, kModuleInfoSize> record{};
+    const auto put32 = [&record](std::uint32_t offset, std::uint32_t value) {
+        std::memcpy(record.data() + offset, &value, sizeof(value));
+    };
+    put32(0x00, kModuleInfoSize);
+    record[0x04] = 1;  // one segment: the whole image
+    put32(0x08, module->base_address);
+    put32(0x18, module->image_size);
+    put32(0x28, module->entry);
+    put32(0x2C, module->gp);
+    put32(0x30, module->base_address);
+    put32(0x34, module->image_size);
+    put32(0x38, 0);
+    put32(0x3C, 0);
+    std::memcpy(record.data() + 0x40, &module->attribute, sizeof(module->attribute));
+    record[0x42] = module->version[0];
+    record[0x43] = module->version[1];
+    const std::size_t name_length = module->name.size() < 28 ? module->name.size() : 28;
+    std::memcpy(record.data() + 0x44, module->name.data(), name_length);
+    return write_guest(address, record.data(), kModuleInfoSize);
+}
+
+std::uint32_t PspKernel::module_id_list(std::uint32_t address, std::uint32_t capacity) {
+    std::uint32_t written = 0;
+    for (const LoadedModule& module : modules_) {
+        if (written >= capacity) break;
+        const std::uint32_t value = module.uid;
+        if (!write_guest(address + written * 4u, reinterpret_cast<const std::uint8_t*>(&value), 4u)) break;
+        ++written;
+    }
+    return written;
+}
+
+std::uint32_t PspKernel::module_id_by_address(std::uint32_t address) {
+    for (const LoadedModule& module : modules_) {
+        if (module.image_size == 0) continue;
+        if (address >= module.base_address && address < module.base_address + module.image_size) return module.uid;
+    }
+    return 0;
+}
+
+// ---- virtual timers and sub-interrupt handlers -------------------------------
+
+std::uint32_t PspKernel::create_vtimer(const std::string& name) {
+    VTimer timer{};
+    timer.uid = next_uid_++;
+    timer.name = name;
+    vt_timers_.push_back(timer);
+    return vt_timers_.back().uid;
+}
+
+VTimer* PspKernel::find_vtimer(std::uint32_t uid) {
+    for (VTimer& timer : vt_timers_) {
+        if (timer.uid == uid) return &timer;
+    }
+    return nullptr;
+}
+
+bool PspKernel::set_vtimer(std::uint32_t uid, std::uint64_t microseconds) {
+    VTimer* timer = find_vtimer(uid);
+    if (timer == nullptr) return false;
+    timer->period_us = microseconds;
+    timer->remaining_us = microseconds;
+    return true;
+}
+
+bool PspKernel::start_vtimer(std::uint32_t uid) {
+    VTimer* timer = find_vtimer(uid);
+    if (timer == nullptr || timer->period_us == 0) return false;
+    if (!timer->running) timer->remaining_us = timer->period_us;
+    timer->running = true;
+    return true;
+}
+
+bool PspKernel::stop_vtimer(std::uint32_t uid) {
+    VTimer* timer = find_vtimer(uid);
+    if (timer == nullptr) return false;
+    timer->running = false;
+    return true;
+}
+
+bool PspKernel::delete_vtimer(std::uint32_t uid) {
+    for (auto it = vt_timers_.begin(); it != vt_timers_.end(); ++it) {
+        if (it->uid != uid) continue;
+        vt_timers_.erase(it);
+        return true;
+    }
+    return false;
+}
+
+void PspKernel::fire_due_vtimers(std::uint64_t elapsed_us) {
+    if (elapsed_us == 0) return;
+    for (VTimer& timer : vt_timers_) {
+        if (!timer.running) continue;
+        if (timer.remaining_us > elapsed_us) {
+            timer.remaining_us -= elapsed_us;
+            continue;
+        }
+        if (timer.handler != 0) {
+            queue_call(timer.handler, timer.argument, 0, 0);
+        } else if (timer.event_flag != 0) {
+            if (EventFlag* flag = find_event_flag(timer.event_flag)) flag->bits |= timer.event_bits;
+        }
+        if (timer.period_us != 0) {
+            timer.remaining_us = timer.period_us;
+        } else {
+            timer.running = false;
+            timer.remaining_us = 0;
+        }
+    }
+}
+
+std::uint32_t PspKernel::register_sub_intr_handler(std::uint32_t interrupt, std::uint32_t function,
+                                                   std::uint32_t argument) {
+    if (function == 0) return 0;
+    for (SubIntrHandler& handler : sub_intr_handlers_) {
+        if (handler.interrupt != interrupt) continue;
+        handler.function = function;
+        handler.argument = argument;
+        handler.enabled = true;
+        return handler.uid;
+    }
+    SubIntrHandler handler{};
+    handler.uid = next_uid_++;
+    handler.interrupt = interrupt;
+    handler.function = function;
+    handler.argument = argument;
+    sub_intr_handlers_.push_back(handler);
+    return handler.uid;
+}
+
+bool PspKernel::release_sub_intr_handler(std::uint32_t interrupt) {
+    for (auto it = sub_intr_handlers_.begin(); it != sub_intr_handlers_.end(); ++it) {
+        if (it->interrupt != interrupt) continue;
+        sub_intr_handlers_.erase(it);
+        return true;
+    }
+    return false;
+}
+
+bool PspKernel::set_sub_intr_enabled(std::uint32_t interrupt, bool enabled) {
+    for (SubIntrHandler& handler : sub_intr_handlers_) {
+        if (handler.interrupt != interrupt) continue;
+        handler.enabled = enabled;
+        return true;
+    }
+    return false;
+}
+
+std::uint32_t PspKernel::raise_interrupt(std::uint32_t interrupt) {
+    std::uint32_t queued = 0;
+    for (const SubIntrHandler& handler : sub_intr_handlers_) {
+        if (handler.interrupt != interrupt || !handler.enabled) continue;
+        queue_call(handler.function, handler.argument, 0, 0);
+        ++queued;
+    }
+    cop0_.set_pending_mask(cop0_.pending_mask() | (1u << (interrupt & 31u)));
+    return queued;
 }
 
 } // namespace vr::psp

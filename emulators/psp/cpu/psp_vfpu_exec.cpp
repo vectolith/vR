@@ -614,34 +614,57 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
         clear_prefixes();
         return true;
     }
-    case VfpuOpcode::Vrot: {
-        // One row of a rotation: bits 20..16 choose which lanes get sine, cosine
-        // or zero, and flip the sine pair.
-        // Prefixes on vrot are not modelled. They never apply to the cosine lane,
-        // the rest of the behaviour is undocumented, and refusing is better than
-        // writing a row that looks plausible and is wrong.
-        if (has_source_prefix() || has_dest_prefix()) {
-            note_unimplemented(instruction, program_counter);
+        case VfpuOpcode::Vrot: {
+            // One row of a rotation. Bits 20..16 of the immediate pick the sine and
+            // cosine lanes and the sign of the sine.
+            //
+            // The hardware reads element 0 of vs through the S prefix for the sine,
+            // but folds the trigger's own sign bit in afterwards, which keeps zero
+            // exact; the cosine lane reads the untouched element and ignores every
+            // prefix. The D prefix applies to every lane except the cosine one, whose
+            // mask and saturation fields are cleared for this write.
+            const std::uint32_t imm = static_cast<std::uint32_t>(instruction.immediate) & 0x1Fu;
+            const int sine_lane = static_cast<int>((imm >> 2) & 3u);
+            const int cosine_lane = static_cast<int>(imm & 3u);
+            const bool negate_sine = (imm & 0x10u) != 0;
+            const bool broadcast = sine_lane == cosine_lane;
+
+            const float raw_angle = read_raw_lane(instruction.vs, 0);
+            const bool saved_negate = source_prefix_active_ ? source_prefix_.negate[0] : false;
+            if (source_prefix_active_) source_prefix_.negate[0] = false;
+            const float sine_input = read_lane(instruction.vs, 0);
+            if (source_prefix_active_) source_prefix_.negate[0] = saved_negate;
+
+            float sine = vfpu_sin(sine_input);
+            if (negate_sine) sine = -sine;
+
+            float d[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            if (broadcast) {
+                d[0] = sine;
+                d[1] = sine;
+                d[2] = sine;
+                d[3] = sine;
+            } else {
+                d[sine_lane & 3] = sine;
+            }
+            // When the destination shares the source register, the cosine is taken
+            // from the value that was just written, not from the stale register.
+            const int sine_slot = vfpu_lane_index(instruction.vd, static_cast<std::uint8_t>(sine_lane & 3));
+            const int source_slot = vfpu_lane_index(instruction.vs, 0);
+            const float cosine = sine_slot == source_slot ? vfpu_cos(d[sine_lane & 3]) : vfpu_cos(raw_angle);
+            d[cosine_lane & 3] = cosine;
+
+            for (std::uint8_t lane = 0; lane < size; ++lane) {
+                if (static_cast<int>(lane) == (cosine_lane & 3)) {
+                    // The D prefix never reaches the cosine lane.
+                    vfpu_.set_s(vfpu_lane_index(instruction.vd, lane), d[lane & 3u]);
+                    continue;
+                }
+                write_lane(instruction.vd, lane, d[lane & 3u]);
+            }
             clear_prefixes();
-            return false;
+            return true;
         }
-        const std::uint32_t imm = static_cast<std::uint32_t>(instruction.immediate) & 0x1Fu;
-        const int sine_lane = static_cast<int>((imm >> 2) & 3u);
-        const int cosine_lane = static_cast<int>(imm & 3u);
-        const bool negate_sine = (imm & 0x10u) != 0;
-        const bool broadcast = sine_lane == cosine_lane;
-        const float angle = read_lane(instruction.vs, 0);
-        const float sine = negate_sine ? -vfpu_sin(angle) : vfpu_sin(angle);
-        const float cosine = vfpu_cos(angle);
-        for (std::uint8_t lane = 0; lane < size; ++lane) {
-            float value = 0.0f;
-            if (broadcast || static_cast<int>(lane) == sine_lane) value = sine;
-            else if (static_cast<int>(lane) == cosine_lane) value = cosine;
-            write_lane(instruction.vd, lane, value);
-        }
-        clear_prefixes();
-        return true;
-    }
     case VfpuOpcode::Vcrsp:
     case VfpuOpcode::Vqmul: {
         const bool quaternion = instruction.opcode == VfpuOpcode::Vqmul;

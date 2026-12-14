@@ -164,13 +164,42 @@ struct Alarm {
     bool cancelled{false};
 };
 
-struct LoadedModule {
-    std::uint32_t uid{0};
-    std::string name;
-    std::uint32_t entry{0};
-    std::uint32_t gp{0};
-    bool started{false};
-};
+    // A virtual timer: a guest clock that fires a handler or sets event-flag bits
+    // when it expires. Expiry is delivered from advance(), and a handler runs as a
+    // guest call so it cannot appear in the middle of a syscall.
+    struct VTimer {
+        std::uint32_t uid{0};
+        std::string name;
+        bool running{false};
+        std::uint64_t remaining_us{0};
+        std::uint64_t period_us{0};
+        std::uint32_t handler{0};
+        std::uint32_t argument{0};
+        std::uint32_t event_flag{0};
+        std::uint32_t event_bits{0};
+    };
+
+    // A sub-interrupt handler. vR keeps the table and dispatches the enabled
+    // entries for a raised line through the same guest-call path as callbacks.
+    struct SubIntrHandler {
+        std::uint32_t uid{0};
+        std::uint32_t interrupt{0};
+        std::uint32_t function{0};
+        std::uint32_t argument{0};
+        bool enabled{true};
+    };
+
+    struct LoadedModule {
+        std::uint32_t uid{0};
+        std::string name;
+        std::uint32_t entry{0};
+        std::uint32_t gp{0};
+        std::uint32_t base_address{0};
+        std::uint32_t image_size{0};
+        std::uint16_t attribute{0};
+        std::array<std::uint8_t, 2> version{0, 0};
+        bool started{false};
+    };
 
 // Result of an HLE call. implemented is false for calls this core does not model,
 // which the CPU turns into a documented error return so guest code can react.
@@ -238,7 +267,22 @@ public:
     [[nodiscard]] std::uint32_t set_alarm(std::uint64_t clock_us, std::uint32_t handler,
                                           std::uint32_t argument);
     bool cancel_alarm(std::uint32_t uid);
-    [[nodiscard]] const std::vector<Callback>& callbacks() const noexcept { return callbacks_; }
+        // Virtual timers and sub-interrupt handlers.
+        [[nodiscard]] std::uint32_t create_vtimer(const std::string& name);
+        bool set_vtimer(std::uint32_t uid, std::uint64_t microseconds);
+        bool start_vtimer(std::uint32_t uid);
+        bool stop_vtimer(std::uint32_t uid);
+        bool delete_vtimer(std::uint32_t uid);
+        [[nodiscard]] const std::vector<VTimer>& vt_timers() const noexcept { return vt_timers_; }
+        [[nodiscard]] std::uint32_t register_sub_intr_handler(std::uint32_t interrupt, std::uint32_t function,
+                                                             std::uint32_t argument);
+        bool release_sub_intr_handler(std::uint32_t interrupt);
+        bool set_sub_intr_enabled(std::uint32_t interrupt, bool enabled);
+        // Queues the enabled handlers for one interrupt line, as the interrupt
+        // controller does when the source asserts.
+        std::uint32_t raise_interrupt(std::uint32_t interrupt);
+        [[nodiscard]] const std::vector<SubIntrHandler>& sub_intr_handlers() const noexcept { return sub_intr_handlers_; }
+        [[nodiscard]] const std::vector<Callback>& callbacks() const noexcept { return callbacks_; }
     [[nodiscard]] const std::vector<Alarm>& alarms() const noexcept { return alarms_; }
 
     // Guest-call hand-off. The CPU asks for work at each instruction boundary, and
@@ -261,7 +305,21 @@ public:
 
     // Module registry. Mapping and relocation are the loader's job; this tracks
     // lifecycle so a guest can start, stop and unload what it loaded.
-    [[nodiscard]] std::uint32_t register_module(const std::string& name, std::uint32_t entry, std::uint32_t gp);
+        // vR's module info record, 0x60 bytes: size, nsegment+pad, 4 segment
+        // addresses, 4 segment sizes, entry, gp, text address, text size, data size,
+        // bss size, attribute, version[2], name[28]. It is vR's own layout, written
+        // here and documented in the header rather than presented as a Sony constant.
+        static constexpr std::uint32_t kModuleInfoSize = 0x60u;
+        [[nodiscard]] std::uint32_t register_module(const std::string& name, std::uint32_t entry,
+                                                    std::uint32_t gp, std::uint32_t base_address = 0,
+                                                    std::uint32_t image_size = 0, std::uint16_t attribute = 0);
+        // Fills a guest module-info record. Returns false when the guest asked for a
+        // smaller record than vR defines, so a short buffer can never be overrun.
+        [[nodiscard]] bool query_module_info(std::uint32_t uid, std::uint32_t address, std::uint32_t size);
+        // Every live module id, in load order, up to capacity. Returns the count
+        // written, so a guest that passes a small buffer still learns the total.
+        [[nodiscard]] std::uint32_t module_id_list(std::uint32_t address, std::uint32_t capacity);
+        [[nodiscard]] std::uint32_t module_id_by_address(std::uint32_t address);
     bool start_module(std::uint32_t uid);
     bool stop_module(std::uint32_t uid);
     bool unload_module(std::uint32_t uid);
@@ -306,7 +364,8 @@ private:
     [[nodiscard]] bool write_io_stat(std::uint32_t address, const VfsStat& status);
     [[nodiscard]] bool write_io_dirent(std::uint32_t address, const VfsDirEntry& entry);
     void wake_expired_threads();
-    void fire_due_alarms();
+        void fire_due_alarms();
+        void fire_due_vtimers(std::uint64_t elapsed_us);
     void reschedule();
     void switch_to(Thread& thread);
     void preempt();
@@ -326,7 +385,8 @@ private:
     [[nodiscard]] std::int32_t pipe_receive(std::uint32_t uid, std::uint32_t address, std::uint32_t size, bool block);
     void pipe_service_receivers(MsgPipe& pipe);
     void pipe_service_senders(MsgPipe& pipe);
-    [[nodiscard]] LoadedModule* find_module(std::uint32_t uid);
+        [[nodiscard]] LoadedModule* find_module(std::uint32_t uid);
+        [[nodiscard]] VTimer* find_vtimer(std::uint32_t uid);
 
     PspMemory& memory_;
     Cop0& cop0_;
@@ -340,7 +400,9 @@ private:
     std::vector<EventFlag> event_flags_{};
     std::vector<MsgPipe> msg_pipes_{};
     std::vector<Callback> callbacks_{};
-    std::vector<Alarm> alarms_{};
+        std::vector<Alarm> alarms_{};
+        std::vector<VTimer> vt_timers_{};
+        std::vector<SubIntrHandler> sub_intr_handlers_{};
     std::vector<GuestCall> pending_calls_{};
     std::vector<CallFrame> call_frames_{};
     std::vector<LoadedModule> modules_{};
