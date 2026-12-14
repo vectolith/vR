@@ -36,7 +36,9 @@ Still missing, and what keeps titles from running:
 
 - Every decoded operation in the 0x18/0x19/0x1B/0x1D/0x34/0x3C groups executes, including the vmtvc/vmfvc control transfers, which pack the low byte of each vector lane into a 32-bit control word and back. vf2h and vh2f run full binary16 conversions with round-to-nearest-even. A vrot with a prefix in front of it is refused and counted rather than guessed: the hardware does not apply the prefix to the cosine lane and the rest of that behaviour is undocumented. Anything the executor does not model is named and counted in VfpuExecutor::unimplemented() rather than writing invented register values.
 - PRX import/export resolution by NID and automatic .lib.stub scanning, plus PRX decryption. Relocations (R_MIPS_32/26/HI16/LO16/16/GPREL16, DT_REL and DT_RELA), image rebasing and syscall-stub installation are implemented and tested. Encrypted or compressed module payloads still need the hardware keys, which are not available here, so commercial executables cannot be loaded.
-- Media engine (MPEG/H.264 decode), audio output, UMD mounting, and DMA.
+- Media engine (MPEG/H.264 decode), audio output, and UMD mounting. DMA is not in this list: the DMA controller models its registers and block transfers, is reachable through the kernel MMIO window, and is covered by its own test suite.
+- The HLE table covers 38 services: threads, the clock, thread exit, display buffer, the pad peek, five file operations, the heap, semaphores, mutexes, event flags, and module load/start/stop/unload. The rest of the kernel — cross-thread callbacks, sub-interrupt handlers, alarms and VTIMERs, message pipes, and the module and directory queries — is absent, so a stub bound to one of those returns unsupported and increments the counter instead of pretending.
+- The VFS is a host directory mounted at a guest path. It has no memory-stick device semantics, no directory enumeration, and no devctl/getstat.
 - Complete Allegrex coverage beyond the integer subset that is tested.
 - Cache behaviour and the full MMIO map beyond the timer block.
 
