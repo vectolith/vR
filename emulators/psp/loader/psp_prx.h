@@ -7,14 +7,15 @@
 
 namespace vr::psp {
 
+struct PspKirkKeys;
+
 enum class PspPrxStatus : std::uint8_t {
     Ok,
     InvalidArgument,
     NotPrx,
     Truncated,
-    // The container holds an encrypted ELF. Decrypting it needs the Kirk key
-    // material from a console, which vR does not ship, so the loader reports this
-    // precisely instead of failing as a corrupt image.
+        // The container holds an encrypted ELF and no usable key material was
+        // supplied, so nothing was decrypted.
     EncryptedElf,
     ElfLoadFailed
 };
@@ -44,9 +45,13 @@ public:
 
     [[nodiscard]] static bool parse_header(std::span<const std::uint8_t> image, PspPrxHeader& header);
 
-    [[nodiscard]] PspPrxStatus load(std::span<const std::uint8_t> image, PspMemory& memory,
-                                    const PspElfModuleOptions& options,
-                                    std::span<const PspImportStub> stubs, PspPrxResult& result) const;
+        // `keys` carries AES key material for an encrypted ELF body. It is optional:
+        // without it an encrypted container reports EncryptedElf and nothing is
+        // guessed.
+        [[nodiscard]] PspPrxStatus load(std::span<const std::uint8_t> image, PspMemory& memory,
+                                        const PspElfModuleOptions& options,
+                                        std::span<const PspImportStub> stubs, PspPrxResult& result,
+                                        const PspKirkKeys* keys = nullptr) const;
 };
 
 } // namespace vr::psp

@@ -1,6 +1,9 @@
 #include "psp_prx.h"
 
+#include "psp_kirk.h"
+
 #include <cstring>
+#include <vector>
 
 namespace vr::psp {
 
@@ -30,18 +33,32 @@ bool PspPrxLoader::parse_header(std::span<const std::uint8_t> image, PspPrxHeade
 
 PspPrxStatus PspPrxLoader::load(std::span<const std::uint8_t> image, PspMemory& memory,
                                 const PspElfModuleOptions& options,
-                                std::span<const PspImportStub> stubs, PspPrxResult& result) const {
+                                std::span<const PspImportStub> stubs, PspPrxResult& result,
+                                const PspKirkKeys* keys) const {
     result = PspPrxResult{};
     if (image.size() < 4u) return PspPrxStatus::InvalidArgument;
 
+    std::vector<std::uint8_t> decrypted;
     std::span<const std::uint8_t> elf = image;
     const std::uint32_t magic = read_u32(image, 0);
     if (magic == kPrxMagic) {
         PspPrxHeader header{};
         if (!parse_header(image, header)) return PspPrxStatus::Truncated;
         result.header = header;
-        if (header.encrypted) return PspPrxStatus::EncryptedElf;
-        elf = image.subspan(header.elf_offset, header.elf_size);
+        if (header.encrypted) {
+            if (keys == nullptr || !keys->valid) return PspPrxStatus::EncryptedElf;
+            std::vector<std::uint8_t> plain;
+            if (!PspKirk::decrypt_prx_body(image, header, *keys, plain)) {
+                return PspPrxStatus::EncryptedElf;
+            }
+            if (plain.size() < 4u || read_u32(plain, 0) != kElfMagic) {
+                return PspPrxStatus::EncryptedElf;
+            }
+            decrypted = std::move(plain);
+            elf = std::span<const std::uint8_t>(decrypted);
+        } else {
+            elf = image.subspan(header.elf_offset, header.elf_size);
+        }
     } else if (magic != kElfMagic) {
         return PspPrxStatus::NotPrx;
     }

@@ -1,5 +1,7 @@
 #include "psp_iso_elf_loader.h"
 
+#include "psp_prx.h"
+
 #include <vector>
 
 namespace vr::psp {
@@ -21,7 +23,8 @@ PspIsoElfLoadStatus PspIsoElfLoader::load(
     const PspIso9660Image& iso,
     std::string_view path,
     PspMemory& memory,
-    PspElfLoadResult& result) const {
+    PspElfLoadResult& result,
+    const PspKirkKeys* keys) const {
     result = {};
 
     std::uint32_t executable_size = 0;
@@ -37,12 +40,27 @@ PspIsoElfLoadStatus PspIsoElfLoader::load(
     if (read_status != PspIsoStatus::Ok) return map_iso_status(read_status);
     if (bytes_read != executable_size) return PspIsoElfLoadStatus::StorageFailure;
 
-    PspElfLoader loader;
-    if (loader.load(executable, memory, result) != PspElfLoadStatus::Ok) {
+    // The executable in a retail image is a "~PSP" container, so hand both
+    // shapes to the PRX loader, which forwards a bare ELF unchanged.
+    PspPrxLoader prx_loader;
+    PspPrxResult prx{};
+    switch (prx_loader.load(executable, memory, PspElfModuleOptions{}, {}, prx, keys)) {
+    case PspPrxStatus::Ok:
+        result.entry_point = prx.module.entry_point;
+        result.loaded_segments = prx.module.loaded_segments;
+        result.loaded_bytes = prx.module.loaded_bytes;
+        return PspIsoElfLoadStatus::Ok;
+    case PspPrxStatus::EncryptedElf:
+        result = {};
+        return PspIsoElfLoadStatus::EncryptedElf;
+    case PspPrxStatus::InvalidArgument:
+    case PspPrxStatus::Truncated:
+        result = {};
+        return PspIsoElfLoadStatus::StorageFailure;
+    default:
         result = {};
         return PspIsoElfLoadStatus::InvalidElf;
     }
-    return PspIsoElfLoadStatus::Ok;
 }
 
 } // namespace vr::psp

@@ -68,7 +68,9 @@ int main() {
         expect(ge_vertex_is_through(vtype | kThrough), "through mode detected");
         expect(!ge_vertex_is_through(vtype), "transform mode detected");
 
-        const std::uint8_t bytes[10] = {64, 32, 0x00, 0xF8, 0x00, 0x0A, 0x80, 0x08, 0x00, 0x11};
+        // Red sits in the low five bits of a 565 vertex colour, so the raw word
+        // for pure red is 0x001F and the bytes are 1F 00.
+        const std::uint8_t bytes[10] = {64, 32, 0x1F, 0x00, 0x00, 0x0A, 0x80, 0x08, 0x00, 0x11};
         GeVertex vertex;
         expect(ge_decode_vertex(layout, bytes, sizeof(bytes), nullptr, vertex) == GeVertexLayout::Supported,
                "vertex decodes");
@@ -174,6 +176,46 @@ int main() {
             VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
         }
 
+
+    {
+        // A 8888 colour in front of a 16-bit position: the colour occupies the
+        // first four bytes, the position the next six, and the record pads to
+        // twelve bytes. The colour is stored ABGR, so pure red is FF 00 00 FF.
+        PspMemory memory;
+        GeState state;
+        GeVramTarget target(memory, memory, state);
+        GeContext context(memory, target);
+
+        const std::uint32_t vtype = kColor8888 | kPosition16Bit | kThrough;
+        const GeVertexLayoutInfo layout = ge_vertex_layout(vtype);
+        expect(layout.supported, "8888 colour with 16-bit positions has a layout");
+        expect(layout.color_offset == 0u, "8888 colour sits first");
+        expect(layout.position_offset == 4u, "positions follow the colour");
+        expect(layout.stride == 12u, "the record pads to twelve bytes");
+
+        const std::uint32_t vertex_base = PspMemory::kRamBase + 0x2000u;
+        const std::uint8_t vertices[24] = {
+            0xFF, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0xFF, 0x00, 0x00, 0xFF, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00};
+        for (std::size_t i = 0; i < sizeof(vertices); ++i) {
+            VR_STORE(memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), vertices[i]));
+        }
+
+        const std::vector<std::uint32_t> list = {
+            cmd(0x12, vtype),
+            cmd(0x01, 0x2000),
+            cmd(0x04, (6u << 16) | 2u),
+            cmd(0x0C, 0)
+        };
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
+        }
+
+        const GeListResult result = context.run(PspMemory::kRamBase);
+        expect(result.status == GeListStatus::Completed, "colour plus position list completes");
+        expect(result.vertices == 2, "colour plus position decodes both vertices");
+        expect(target.read_color(10, 10) == 0xFFFF0000u, "colour plus position rasterises in red");
+    }
         const GeListResult result = context.run(PspMemory::kRamBase);
         expect(result.status == GeListStatus::Completed, "list completes on END");
         expect(result.draw_calls == 1, "one draw call issued");

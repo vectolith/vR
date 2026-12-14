@@ -8,6 +8,8 @@
 
 namespace vr::psp {
 
+struct PspKirkKeys;
+
 enum class PspIsoElfLoadStatus : std::uint8_t {
     Ok,
     InvalidImage,
@@ -15,20 +17,23 @@ enum class PspIsoElfLoadStatus : std::uint8_t {
     IsDirectory,
     ExecutableTooLarge,
     StorageFailure,
-    InvalidElf
+    InvalidElf,
+    // The executable is an encrypted PRX and no usable key material was supplied.
+    EncryptedElf
 };
 
 class PspIsoElfLoader {
 public:
     static constexpr std::uint32_t kMaxExecutableBytes = 64u * 1024u * 1024u;
 
-    // Loads a raw ELF32 MIPS executable from a path in an opened ISO image.
-    // Encrypted/compressed PRX files are not ELF executables and are rejected.
+    // Loads the executable at `path`: a bare ELF32 image or a "~PSP" container,
+    // plaintext or, with key material, encrypted.
     [[nodiscard]] PspIsoElfLoadStatus load(
         const PspIso9660Image& iso,
         std::string_view path,
         PspMemory& memory,
-        PspElfLoadResult& result) const;
+        PspElfLoadResult& result,
+        const PspKirkKeys* keys = nullptr) const;
 };
 
 } // namespace vr::psp

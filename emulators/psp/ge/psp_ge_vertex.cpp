@@ -38,27 +38,40 @@ namespace {
     return (value << 2) | (value >> 4);
 }
 
+// Vertex colour formats pack red in the low bits, exactly as the hardware does:
+// 565 keeps red in bits 0-4, green in 5-10 and blue in 11-15. Every decoder
+// returns the internal 0xAARRGGBB word.
 [[nodiscard]] std::uint32_t decode_5650(std::uint32_t raw) noexcept {
-    const std::uint32_t r = expand5((raw >> 11) & 0x1Fu);
+    const std::uint32_t r = expand5(raw & 0x1Fu);
     const std::uint32_t g = expand6((raw >> 5) & 0x3Fu);
-    const std::uint32_t b = expand5(raw & 0x1Fu);
+    const std::uint32_t b = expand5((raw >> 11) & 0x1Fu);
     return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
 [[nodiscard]] std::uint32_t decode_5551(std::uint32_t raw) noexcept {
-    const std::uint32_t r = expand5((raw >> 11) & 0x1Fu);
-    const std::uint32_t g = expand5((raw >> 6) & 0x1Fu);
-    const std::uint32_t b = expand5((raw >> 1) & 0x1Fu);
-    const std::uint32_t a = (raw & 1u) != 0 ? 0xFFu : 0x00u;
+    const std::uint32_t r = expand5(raw & 0x1Fu);
+    const std::uint32_t g = expand5((raw >> 5) & 0x1Fu);
+    const std::uint32_t b = expand5((raw >> 10) & 0x1Fu);
+    const std::uint32_t a = ((raw >> 15) & 1u) != 0u ? 0xFFu : 0x00u;
     return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
 [[nodiscard]] std::uint32_t decode_4444(std::uint32_t raw) noexcept {
-    const std::uint32_t r = (raw >> 12) & 0xFu;
-    const std::uint32_t g = (raw >> 8) & 0xFu;
-    const std::uint32_t b = (raw >> 4) & 0xFu;
-    const std::uint32_t a = raw & 0xFu;
+    const std::uint32_t r = raw & 0xFu;
+    const std::uint32_t g = (raw >> 4) & 0xFu;
+    const std::uint32_t b = (raw >> 8) & 0xFu;
+    const std::uint32_t a = (raw >> 12) & 0xFu;
     return ((a * 17u) << 24) | ((r * 17u) << 16) | ((g * 17u) << 8) | (b * 17u);
+}
+
+// A vertex 8888 colour is stored as 0xAABBGGRR and keeps its own alpha; nothing
+// is forced opaque.
+[[nodiscard]] std::uint32_t decode_8888(std::uint32_t raw) noexcept {
+    const std::uint32_t a = (raw >> 24) & 0xFFu;
+    const std::uint32_t b = (raw >> 16) & 0xFFu;
+    const std::uint32_t g = (raw >> 8) & 0xFFu;
+    const std::uint32_t r = raw & 0xFFu;
+    return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
 [[nodiscard]] float channel(std::uint32_t argb, int shift) noexcept {
@@ -135,7 +148,7 @@ void decode_single(const GeVertexLayoutInfo& layout,
     case 4: out.color = decode_5650(read_u16(data + layout.color_offset)); break;
     case 5: out.color = decode_5551(read_u16(data + layout.color_offset)); break;
     case 6: out.color = decode_4444(read_u16(data + layout.color_offset)); break;
-    case 7: out.color = read_u32(data + layout.color_offset) | 0xFF000000u; break;
+    case 7: out.color = decode_8888(read_u32(data + layout.color_offset)); break;
     default: break;
     }
 

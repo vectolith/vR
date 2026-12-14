@@ -27,11 +27,9 @@ ctest --test-dir build/native --output-on-failure
 ## Not implemented
 
 - Full Allegrex instruction coverage and PSP-specific extensions.
-- Encrypted PRX payloads. Retail executables are Kirk-encrypted with keys that are not published, so an encrypted PRX or PBP is refused outright; plaintext PRX containers and ELF images load through .lib.stub scanning and NID binding. This is the reason no retail title runs.
+- Kirk key material. The PRX body is decrypted with AES-128-CBC when the emulator owner supplies a key file (see "Encrypted PRX" below); the keys themselves are console secrets that vR does not ship, and shipping them would not be legitimate. Without a key file an encrypted PRX or PBP is refused with a precise status instead of being reported as corrupt.
+- The Kirk command layer above CBC: the tag-driven command set retail content uses (key scrambling, the various tag codes) is not modelled, so a body that is not plain AES-CBC under the supplied key does not decrypt. This is the reason no retail title runs.
 - Module startup beyond the first entry call, and export resolution for a module that another module imports from.
-- Colour plus position vertex records mis-align in the GE vertex layout: with a
-  8888 colour the stride and offsets land wrong and nothing rasterises. Position,
-  texture and normal layouts are correct. Found by the boot harness; not yet fixed.
 - The computed-xor forms in the VFPU (see the VFPU section) and the exact
   rounding of a handful of conversions. Every documented opcode in the
   0x18/0x19/0x1B/0x1D/0x34/0x3C groups decodes to a named operation and
@@ -109,7 +107,12 @@ Implemented:
         - Vertex layout: attributes are decoded byte-exactly in hardware order (bone
           weights, texcoords, colour, normal, position), each aligned to its own size,
           with the record padded to the widest alignment. Eight-bit normals cost three
-          bytes, not a word.
+          bytes, not a word. Every combination of valid formats agrees with the hardware
+          size and alignment tables, including a 8888 colour followed by 16-bit
+          positions, which strides to twelve bytes.
+        - Vertex colour order: red is in the low bits, as the hardware stores it. A 565
+          record's low five bits are red, and a 8888 colour is ABGR with its own alpha,
+          not a forced opaque value.
         - Dithering: DitherEnable applies the 4x4 ordered matrix when writing 16-bit
           framebuffer formats (5650, 5551, 4444), in quarter-LSB units.
         - Bezier and spline patches: BEZIER and SPLINE decode the u/v patch counts,
