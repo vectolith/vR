@@ -213,8 +213,13 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
         case 28:
         case 29:
         case 30:
-        case 31:
-            return make(word, {VfpuOpcode::Vwbn, "vwbn"}, size);
+        case 31: {
+            // The whole eight-bit immediate is the target exponent.
+            VfpuInstruction out = make(word, {VfpuOpcode::Vwbn, "vwbn"}, size);
+            out.has_immediate = true;
+            out.immediate = static_cast<std::int16_t>((word >> 16) & 0xFFu);
+            return out;
+        }
         default: return std::nullopt;
         }
     }
@@ -237,7 +242,6 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
     }
     if (primary == 0x3Cu) {
         const std::uint32_t sub = (word >> 21) & 0x1Fu;
-        const std::uint8_t msize_bits = static_cast<std::uint8_t>(2u + size_bit_a(word) + size_bit_b(word));
         switch (sub) {
         case 0:
         case 1:
@@ -302,7 +306,10 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
         case 21:
         case 22:
         case 23: {
-            VfpuInstruction out = make(word, {VfpuOpcode::Vcrsp, "vcrsp.t"}, 3);
+            // vcrsp.t and vqmul.q share this opcode; the vector size picks one.
+            const bool quaternion = size == 4u;
+            VfpuInstruction out = quaternion ? make(word, {VfpuOpcode::Vqmul, "vqmul.q"}, 4)
+                                             : make(word, {VfpuOpcode::Vcrsp, "vcrsp.t"}, 3);
             out.matrix_size = matrix_size(word);
             return out;
         }
@@ -312,8 +319,13 @@ std::optional<VfpuInstruction> decode_vfpu(std::uint32_t word) {
             return out;
         }
         case 29: {
-            VfpuInstruction out = make(word, {VfpuOpcode::Vrot, "vrot"}, 4);
+            // Rotation row: the angle is one lane of vs and bits 20..16 decide
+            // which output lanes carry sine, cosine or zero.
+            VfpuInstruction out = make(word, {VfpuOpcode::Vrot, "vrot"}, size);
             out.matrix_size = matrix_size(word);
+            out.has_immediate = true;
+            out.immediate = static_cast<std::int16_t>((word >> 16) & 0x1Fu);
+            out.vs = VectorOperand{out.vs.base, 1, false};
             return out;
         }
         case 30: {

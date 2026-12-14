@@ -26,6 +26,20 @@ constexpr float kConstants[20] = {
     return vfpu.s(index % Vfpu::kRegisterCount);
 }
 
+[[nodiscard]] std::uint32_t float_bits(float value) {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+// Lane index for an instruction whose result is wider than the declared vector
+// size (the unpack forms write several lanes per source element).
+[[nodiscard]] int expand_index(const VectorOperand& operand, int lane, int total_lanes) {
+    VectorOperand wide = operand;
+    wide.size = static_cast<std::uint8_t>(total_lanes > 0 ? total_lanes : 1);
+    return vfpu_lane_index(wide, lane);
+}
+
 } // namespace
 
 VfpuExecutor::VfpuExecutor(Vfpu& vfpu) : vfpu_(vfpu) {}
@@ -51,6 +65,15 @@ void VfpuExecutor::note_unimplemented(const VfpuInstruction& instruction, std::u
     if (std::find(unimplemented_.begin(), unimplemented_.end(), buffer) == unimplemented_.end()) {
         unimplemented_.push_back(buffer);
     }
+}
+
+std::uint32_t VfpuExecutor::next_random() noexcept {
+    std::uint32_t value = rng_state_;
+    value ^= value << 13;
+    value ^= value >> 17;
+    value ^= value << 5;
+    rng_state_ = value == 0u ? 0x2545F491u : value;
+    return rng_state_;
 }
 
 float VfpuExecutor::table_constant(int index) const {
@@ -413,6 +436,314 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
         if (memory == nullptr) return false;
         for (std::uint8_t lane = 0; lane < 4; ++lane) {
             if (!memory->write_u32(base_address + lane * 4u, vfpu_.bits(vfpu_lane_index(instruction.vt, lane)))) return false;
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::VSbn: {
+        // Replaces the exponent of the first lane with 127 + the integer read of
+        // the rt lane; the other lanes pass through untouched.
+        const std::uint32_t source = vfpu_.bits(vfpu_lane_index(instruction.vs, 0));
+        const std::uint32_t exponent = (127u + float_bits(read_lane(instruction.vt, 0))) & 0xFFu;
+        const std::uint32_t previous = source & 0x7F800000u;
+        std::uint32_t result = source;
+        if (previous != 0u && previous != 0x7F800000u) {
+            result = (source & ~0x7F800000u) | (exponent << 23);
+        }
+        vfpu_.set_bits(vfpu_lane_index(instruction.vd, 0), result);
+        for (std::uint8_t lane = 1; lane < size; ++lane) {
+            vfpu_.set_bits(vfpu_lane_index(instruction.vd, lane), vfpu_.bits(vfpu_lane_index(instruction.vs, lane)));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::VSbz: {
+        // Zero the exponent so the value lands in [1, 2). Zero and NaN pass through.
+        const std::uint32_t source = vfpu_.bits(vfpu_lane_index(instruction.vs, 0));
+        const std::uint32_t exponent = source & 0x7F800000u;
+        const std::uint32_t result = (exponent == 0u || exponent == 0x7F800000u)
+                                         ? source
+                                         : ((source & 0x007FFFFFu) | 0x3F800000u);
+        vfpu_.set_bits(vfpu_lane_index(instruction.vd, 0), result);
+        for (std::uint8_t lane = 1; lane < size; ++lane) {
+            vfpu_.set_bits(vfpu_lane_index(instruction.vd, lane), vfpu_.bits(vfpu_lane_index(instruction.vs, lane)));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::VLgb: {
+        const float source = read_lane(instruction.vs, 0);
+        float result = source;
+        if (source == 0.0f) {
+            result = -INFINITY;
+        } else if (std::isinf(source)) {
+            result = INFINITY;
+        } else if (!std::isnan(source)) {
+            int exponent = 0;
+            std::frexp(std::fabs(source), &exponent);
+            result = static_cast<float>(exponent - 1);
+        }
+        write_lane(instruction.vd, 0, result);
+        for (std::uint8_t lane = 1; lane < size; ++lane) {
+            vfpu_.set_bits(vfpu_lane_index(instruction.vd, lane), vfpu_.bits(vfpu_lane_index(instruction.vs, lane)));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vwbn: {
+        // Rescales the mantissa into a new exponent, in the same bit terms as vsbn.
+        const std::uint32_t exponent = static_cast<std::uint32_t>(instruction.immediate) & 0xFFu;
+        const std::uint32_t source = vfpu_.bits(vfpu_lane_index(instruction.vs, 0));
+        const std::uint32_t sign = source & 0x80000000u;
+        const std::uint32_t previous = (source & 0x7F800000u) >> 23;
+        std::uint32_t mantissa = (source & 0x007FFFFFu) | 0x00800000u;
+        std::uint32_t result = source;
+        if (previous != 0xFFu && previous != 0u) {
+            if (exponent > previous) {
+                const int shift = static_cast<int>((exponent - previous) & 0xFu);
+                mantissa >>= shift;
+            } else {
+                const int shift = static_cast<int>((previous - exponent) & 0xFu);
+                mantissa <<= shift;
+            }
+            result = sign | (mantissa & 0x007FFFFFu) | (exponent << 23);
+        } else {
+            result = source | (exponent << 23);
+        }
+        vfpu_.set_bits(vfpu_lane_index(instruction.vd, 0), result);
+        for (std::uint8_t lane = 1; lane < size; ++lane) {
+            vfpu_.set_bits(vfpu_lane_index(instruction.vd, lane), vfpu_.bits(vfpu_lane_index(instruction.vs, lane)));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vrot: {
+        // One row of a rotation: bits 20..16 choose which lanes get sine, cosine
+        // or zero, and flip the sine pair.
+        const std::uint32_t imm = static_cast<std::uint32_t>(instruction.immediate) & 0x1Fu;
+        const int sine_lane = static_cast<int>((imm >> 2) & 3u);
+        const int cosine_lane = static_cast<int>(imm & 3u);
+        const bool negate_sine = (imm & 0x10u) != 0;
+        const bool broadcast = sine_lane == cosine_lane;
+        const float angle = read_lane(instruction.vs, 0);
+        const float sine = negate_sine ? -vfpu_sin(angle) : vfpu_sin(angle);
+        const float cosine = vfpu_cos(angle);
+        for (std::uint8_t lane = 0; lane < size; ++lane) {
+            float value = 0.0f;
+            if (broadcast || static_cast<int>(lane) == sine_lane) value = sine;
+            else if (static_cast<int>(lane) == cosine_lane) value = cosine;
+            write_lane(instruction.vd, lane, value);
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vcrsp:
+    case VfpuOpcode::Vqmul: {
+        const bool quaternion = instruction.opcode == VfpuOpcode::Vqmul;
+        const int lanes = quaternion ? 4 : 3;
+        float a[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        float b[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        for (int lane = 0; lane < lanes; ++lane) {
+            a[lane] = read_lane(instruction.vs, static_cast<std::uint8_t>(lane));
+            b[lane] = read_lane(instruction.vt, static_cast<std::uint8_t>(lane));
+        }
+        float d[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (quaternion) {
+            // Hamilton product rs * rt in the Allegrex lane order.
+            d[0] = a[3] * b[0] - a[2] * b[1] + a[1] * b[2] + a[0] * b[3];
+            d[1] = a[3] * b[1] + a[2] * b[0] - a[0] * b[2] + a[1] * b[3];
+            d[2] = a[3] * b[2] + a[2] * b[3] - a[1] * b[0] + a[0] * b[1];
+            d[3] = a[3] * b[3] - a[2] * b[2] - a[1] * b[1] - a[0] * b[0];
+        } else {
+            d[0] = a[1] * b[2] - a[2] * b[1];
+            d[1] = a[2] * b[0] - a[0] * b[2];
+            d[2] = a[0] * b[1] - a[1] * b[0];
+        }
+        for (int lane = 0; lane < lanes; ++lane) write_lane(instruction.vd, static_cast<std::uint8_t>(lane), d[lane]);
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vsrt1:
+    case VfpuOpcode::Vsrt2:
+    case VfpuOpcode::Vsrt3:
+    case VfpuOpcode::Vsrt4: {
+        const float s0 = read_lane(instruction.vs, 0);
+        const float s1 = read_lane(instruction.vs, 1);
+        const float s2 = read_lane(instruction.vs, 2);
+        const float s3 = read_lane(instruction.vs, 3);
+        float d0 = 0.0f;
+        float d1 = 0.0f;
+        float d2 = 0.0f;
+        float d3 = 0.0f;
+        if (instruction.opcode == VfpuOpcode::Vsrt1) {
+            d0 = std::min(s0, s1); d1 = std::max(s0, s1);
+            d2 = std::min(s2, s3); d3 = std::max(s2, s3);
+        } else if (instruction.opcode == VfpuOpcode::Vsrt2) {
+            d0 = std::min(s0, s3); d1 = std::min(s1, s2);
+            d2 = std::max(s1, s2); d3 = std::max(s0, s3);
+        } else if (instruction.opcode == VfpuOpcode::Vsrt3) {
+            d0 = std::max(s0, s1); d1 = std::min(s0, s1);
+            d2 = std::max(s2, s3); d3 = std::min(s2, s3);
+        } else {
+            d0 = std::max(s0, s3); d1 = std::max(s1, s2);
+            d2 = std::min(s1, s2); d3 = std::min(s0, s3);
+        }
+        const float results[4] = {d0, d1, d2, d3};
+        for (std::uint8_t lane = 0; lane < size; ++lane) write_lane(instruction.vd, lane, results[lane & 3u]);
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vbfy1:
+    case VfpuOpcode::Vbfy2: {
+        const float s0 = read_lane(instruction.vs, 0);
+        const float s1 = read_lane(instruction.vs, 1);
+        const float s2 = read_lane(instruction.vs, 2);
+        const float s3 = read_lane(instruction.vs, 3);
+        float results[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        if (instruction.opcode == VfpuOpcode::Vbfy1) {
+            results[0] = s0 + s1;
+            results[1] = s0 - s1;
+            results[2] = s2 + s3;
+            results[3] = s2 - s3;
+        } else {
+            results[0] = s0 + s2;
+            results[1] = s1 + s3;
+            results[2] = s0 - s2;
+            results[3] = s1 - s3;
+        }
+        for (std::uint8_t lane = 0; lane < size; ++lane) write_lane(instruction.vd, lane, results[lane & 3u]);
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vocp: {
+        for (std::uint8_t lane = 0; lane < size; ++lane) write_lane(instruction.vd, lane, 1.0f - read_lane(instruction.vs, lane));
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vsocp: {
+        const int inputs = std::max(1, static_cast<int>(size));
+        const int outputs = inputs * 2;
+        for (int lane = 0; lane < inputs; ++lane) {
+            const float value = read_lane(instruction.vs, static_cast<std::uint8_t>(lane));
+            vfpu_.set_s(expand_index(instruction.vd, lane * 2, outputs), std::clamp(1.0f - value, 0.0f, 1.0f));
+            vfpu_.set_s(expand_index(instruction.vd, lane * 2 + 1, outputs), std::clamp(value, 0.0f, 1.0f));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vsgn: {
+        for (std::uint8_t lane = 0; lane < size; ++lane) {
+            const float value = read_lane(instruction.vs, lane);
+            write_lane(instruction.vd, lane, value < 0.0f ? -1.0f : (value > 0.0f ? 1.0f : 0.0f));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vfad:
+    case VfpuOpcode::Vavg: {
+        float sum = 0.0f;
+        for (std::uint8_t lane = 0; lane < size; ++lane) sum += read_lane(instruction.vs, lane);
+        if (instruction.opcode == VfpuOpcode::Vavg) sum /= static_cast<float>(std::max(1, static_cast<int>(size)));
+        write_lane(instruction.vd, 0, sum);
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vf2h: {
+        const int pairs = std::max(1, static_cast<int>(size) / 2);
+        for (int pair = 0; pair < pairs; ++pair) {
+            const std::uint32_t low = float_bits(read_lane(instruction.vs, static_cast<std::uint8_t>(pair * 2))) >> 16;
+            const std::uint32_t high = float_bits(read_lane(instruction.vs, static_cast<std::uint8_t>(pair * 2 + 1))) & 0xFFFF0000u;
+            vfpu_.set_bits(expand_index(instruction.vd, pair, pairs), low | high);
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vh2f: {
+        const int words = std::max(1, static_cast<int>(size));
+        const int outputs = words * 2;
+        for (int lane = 0; lane < outputs; ++lane) {
+            const std::uint32_t word = vfpu_.bits(vfpu_lane_index(instruction.vs, lane / 2));
+            const std::uint32_t half = (word >> (16 * (lane % 2))) & 0xFFFFu;
+            vfpu_.set_bits(expand_index(instruction.vd, lane, outputs), half << 16);
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vuc2ifs:
+    case VfpuOpcode::Vc2i: {
+        const std::uint32_t packed = vfpu_.bits(vfpu_lane_index(instruction.vs, 0));
+        for (int lane = 0; lane < 4; ++lane) {
+            const std::uint32_t byte = (packed >> (8 * lane)) & 0xFFu;
+            const std::uint32_t value = instruction.opcode == VfpuOpcode::Vuc2ifs
+                                            ? ((byte << 23) | (byte << 15) | (byte << 7) | (byte >> 1))
+                                            : (byte << 24);
+            vfpu_.set_bits(expand_index(instruction.vd, lane, 4), value);
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vus2i:
+    case VfpuOpcode::Vs2i: {
+        const int words = std::max(1, static_cast<int>(size));
+        const int outputs = words * 2;
+        for (int lane = 0; lane < outputs; ++lane) {
+            const std::uint32_t word = vfpu_.bits(vfpu_lane_index(instruction.vs, lane / 2));
+            const std::uint32_t half = (word >> (16 * (lane % 2))) & 0xFFFFu;
+            const std::uint32_t value = instruction.opcode == VfpuOpcode::Vus2i ? ((half << 15) & 0x7FFFFFFFu)
+                                                                                : (half << 16);
+            vfpu_.set_bits(expand_index(instruction.vd, lane, outputs), value);
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vi2uc:
+    case VfpuOpcode::Vi2c: {
+        std::uint32_t packed = 0;
+        for (int lane = 0; lane < 4; ++lane) {
+            const std::uint32_t value = vfpu_.bits(vfpu_lane_index(instruction.vs, lane));
+            const std::uint32_t byte = instruction.opcode == VfpuOpcode::Vi2uc
+                                           ? ((value & 0x80000000u) ? 0u : ((value >> 23) & 0xFFu))
+                                           : ((value >> 24) & 0xFFu);
+            packed |= byte << (8 * lane);
+        }
+        vfpu_.set_bits(expand_index(instruction.vd, 0, 1), packed);
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vi2us:
+    case VfpuOpcode::Vi2s: {
+        const int pairs = std::max(1, static_cast<int>(size) / 2);
+        for (int pair = 0; pair < pairs; ++pair) {
+            const std::uint32_t low = vfpu_.bits(vfpu_lane_index(instruction.vs, pair * 2));
+            const std::uint32_t high = vfpu_.bits(vfpu_lane_index(instruction.vs, pair * 2 + 1));
+            std::uint32_t low_half = 0;
+            std::uint32_t high_half = 0;
+            if (instruction.opcode == VfpuOpcode::Vi2us) {
+                low_half = (low & 0x80000000u) ? 0u : ((low >> 15) & 0xFFFFu);
+                high_half = (high & 0x80000000u) ? 0u : ((high >> 15) & 0xFFFFu);
+            } else {
+                low_half = (low >> 16) & 0xFFFFu;
+                high_half = (high >> 16) & 0xFFFFu;
+            }
+            vfpu_.set_bits(expand_index(instruction.vd, pair, pairs), low_half | (high_half << 16));
+        }
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vrnds: {
+        rng_state_ = vfpu_.bits(vfpu_lane_index(instruction.vs, 0)) | 1u;
+        clear_prefixes();
+        return true;
+    }
+    case VfpuOpcode::Vrndi:
+    case VfpuOpcode::Vrndf1:
+    case VfpuOpcode::Vrndf2: {
+        for (std::uint8_t lane = 0; lane < size; ++lane) {
+            const std::uint32_t value = next_random();
+            std::uint32_t bits = value;
+            if (instruction.opcode == VfpuOpcode::Vrndf1) bits = 0x3F800000u | (value & 0x007FFFFFu);
+            if (instruction.opcode == VfpuOpcode::Vrndf2) bits = 0x40000000u | (value & 0x007FFFFFu);
+            vfpu_.set_bits(vfpu_lane_index(instruction.vd, lane), bits);
         }
         clear_prefixes();
         return true;

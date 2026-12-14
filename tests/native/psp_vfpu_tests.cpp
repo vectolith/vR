@@ -134,13 +134,140 @@ int main() {
     expect(executor.execute(*rcp, 0x1018u), "vrcp executes");
     expect(vfpu.s(0) == 0.25f && vfpu.s(1) == 0.5f, "vrcp lanes");
 
-    // An operation the interpreter does not model is counted, not silently wrong.
-    const std::uint32_t vwbn_word = (0x34u << 26) | (24u << 21);
-    const auto wbn = decode_vfpu(vwbn_word);
+    // The rest of the 0x34 group wires a sub-opcode in bits 25..21 and an inner
+    // selector in bits 20..16.
+    const auto word34 = [](std::uint32_t sub, std::uint32_t inner, std::uint32_t vd, std::uint32_t vs, int lanes) {
+        const std::uint32_t a = (lanes == 2 || lanes == 4) ? 1u : 0u;
+        const std::uint32_t b = (lanes >= 3) ? 1u : 0u;
+        return (0x34u << 26) | (sub << 21) | (inner << 16) | (b << 15) | (vs << 8) | (a << 7) | vd;
+    };
+    // The matrix group lives on primary 0x3C; bits 25..21 carry the sub-opcode and
+    // the transposed field doubles as part of it for the pair-shared operations.
+    const auto word3C = [](std::uint32_t sub, std::uint32_t vt, std::uint32_t vd, std::uint32_t vs, int lanes) {
+        const std::uint32_t a = (lanes == 2 || lanes == 4) ? 1u : 0u;
+        const std::uint32_t b = (lanes >= 3) ? 1u : 0u;
+        return (0x3Cu << 26) | (sub << 21) | (vt << 16) | (b << 15) | (vs << 8) | (a << 7) | vd;
+    };
+    const int unimplemented_before = executor.unimplemented_count();
+
+    // vbfy1.q S000, S100: pairwise sums and differences.
+    const auto bfy1 = decode_vfpu(word34(2u, 2u, 0u, 32u, 4));
+    expect(bfy1.has_value() && bfy1->opcode == VfpuOpcode::Vbfy1, "vbfy1 decodes");
+    expect(bfy1->vs.size == 4, "vbfy1 is quad");
+    vfpu.set_s(32, 1.0f);
+    vfpu.set_s(33, 2.0f);
+    vfpu.set_s(34, 3.0f);
+    vfpu.set_s(35, 4.0f);
+    expect(executor.execute(*bfy1, 0x1020u), "vbfy1 executes");
+    expect(vfpu.s(0) == 3.0f && vfpu.s(1) == -1.0f && vfpu.s(2) == 7.0f && vfpu.s(3) == -1.0f, "vbfy1 sums and differences");
+
+    // vsrt1.q sorts each adjacent pair into ascending order.
+    vfpu.set_s(32, 4.0f);
+    vfpu.set_s(33, 3.0f);
+    vfpu.set_s(34, 2.0f);
+    vfpu.set_s(35, 1.0f);
+    const auto srt1 = decode_vfpu(word34(2u, 0u, 0u, 32u, 4));
+    expect(srt1.has_value() && srt1->opcode == VfpuOpcode::Vsrt1, "vsrt1 decodes");
+    expect(executor.execute(*srt1, 0x1024u), "vsrt1 executes");
+    expect(vfpu.s(0) == 3.0f && vfpu.s(1) == 4.0f && vfpu.s(2) == 1.0f && vfpu.s(3) == 2.0f, "vsrt1 sorts pairs");
+
+    // vavg.q averages the four lanes, vfad.q sums them.
+    vfpu.set_s(32, 2.0f);
+    vfpu.set_s(33, 4.0f);
+    vfpu.set_s(34, 6.0f);
+    vfpu.set_s(35, 8.0f);
+    const auto avg = decode_vfpu(word34(2u, 7u, 0u, 32u, 4));
+    expect(avg.has_value() && avg->opcode == VfpuOpcode::Vavg, "vavg decodes");
+    expect(executor.execute(*avg, 0x1028u), "vavg executes");
+    expect(vfpu.s(0) == 5.0f, "vavg averages the lanes");
+
+    // vocp.q complements each lane, vsgn.q normalises each lane to its sign.
+    vfpu.set_s(32, 0.25f);
+    vfpu.set_s(33, 0.5f);
+    vfpu.set_s(34, 0.75f);
+    vfpu.set_s(35, 1.0f);
+    const auto ocp = decode_vfpu(word34(2u, 4u, 0u, 32u, 4));
+    expect(ocp.has_value() && ocp->opcode == VfpuOpcode::Vocp, "vocp decodes");
+    expect(executor.execute(*ocp, 0x102Cu), "vocp executes");
+    expect(vfpu.s(0) == 0.75f && vfpu.s(1) == 0.5f && vfpu.s(2) == 0.25f && vfpu.s(3) == 0.0f, "vocp complements the lanes");
+    vfpu.set_s(32, -2.0f);
+    vfpu.set_s(33, 0.0f);
+    vfpu.set_s(34, 3.0f);
+    vfpu.set_s(35, -0.5f);
+    const auto sgn = decode_vfpu(word34(2u, 10u, 0u, 32u, 4));
+    expect(sgn.has_value() && sgn->opcode == VfpuOpcode::Vsgn, "vsgn decodes");
+    expect(executor.execute(*sgn, 0x1030u), "vsgn executes");
+    expect(vfpu.s(0) == -1.0f && vfpu.s(1) == 0.0f && vfpu.s(2) == 1.0f && vfpu.s(3) == -1.0f, "vsgn normalises signs");
+
+    // vcrsp.t takes the cross product; vqmul.q is the same opcode with a quad size.
+    vfpu.set_s(32, 1.0f);
+    vfpu.set_s(33, 0.0f);
+    vfpu.set_s(34, 0.0f);
+    vfpu.set_s(64, 0.0f);
+    vfpu.set_s(65, 1.0f);
+    vfpu.set_s(66, 0.0f);
+    const auto crsp = decode_vfpu(word3C(20u, 64u, 0u, 32u, 3));
+    expect(crsp.has_value() && crsp->opcode == VfpuOpcode::Vcrsp, "vcrsp.t decodes");
+    expect(executor.execute(*crsp, 0x1034u), "vcrsp.t executes");
+    expect(vfpu.s(0) == 0.0f && vfpu.s(1) == 0.0f && vfpu.s(2) == 1.0f, "vcrsp.t cross product");
+
+    vfpu.set_s(32, 0.0f);
+    vfpu.set_s(33, 0.0f);
+    vfpu.set_s(34, 0.0f);
+    vfpu.set_s(35, 1.0f);
+    vfpu.set_s(64, 0.0f);
+    vfpu.set_s(65, 0.0f);
+    vfpu.set_s(66, 0.0f);
+    vfpu.set_s(67, 1.0f);
+    const auto qmul = decode_vfpu(word3C(20u, 64u, 0u, 32u, 4));
+    expect(qmul.has_value() && qmul->opcode == VfpuOpcode::Vqmul, "vqmul.q decodes");
+    expect(executor.execute(*qmul, 0x1038u), "vqmul.q executes");
+    expect(vfpu.s(0) == 0.0f && vfpu.s(1) == 0.0f && vfpu.s(2) == 0.0f && vfpu.s(3) == 1.0f, "vqmul.q identity");
+
+    // vrot.q with immediate 5 puts sine in lane 0 and cosine in lane 1.
+    vfpu.set_s(32, 0.0f);
+    const auto rot = decode_vfpu(word3C(29u, 0u, 0u, 32u, 4) | (1u << 16));
+    expect(rot.has_value() && rot->opcode == VfpuOpcode::Vrot, "vrot decodes");
+    expect(rot->has_immediate && rot->immediate == 1, "vrot carries its five-bit immediate");
+    expect(executor.execute(*rot, 0x103Cu), "vrot executes");
+    expect(vfpu.s(0) == 0.0f && vfpu.s(1) == 1.0f && vfpu.s(2) == 0.0f && vfpu.s(3) == 0.0f, "vrot writes sine then cosine");
+
+    // vf2h.q packs pairs of floats into 16-bit halves.
+    vfpu.set_s(32, 1.0f);
+    vfpu.set_s(33, 2.0f);
+    vfpu.set_s(34, 3.0f);
+    vfpu.set_s(35, 4.0f);
+    const auto f2h = decode_vfpu(word34(1u, 18u, 0u, 32u, 4));
+    expect(f2h.has_value() && f2h->opcode == VfpuOpcode::Vf2h, "vf2h decodes");
+    expect(executor.execute(*f2h, 0x1040u), "vf2h executes");
+    expect(vfpu.bits(0) == 0x40003F80u && vfpu.bits(1) == 0x40804040u, "vf2h packs the top half of each float");
+
+    // vi2uc.q keeps the mantissa byte of each lane and clamps negatives to zero.
+    vfpu.set_bits(32, 0x7F800000u);
+    vfpu.set_bits(33, 0x80000000u);
+    vfpu.set_bits(34, 0x00800000u);
+    vfpu.set_bits(35, 0x7F000000u);
+    const auto i2uc = decode_vfpu(word34(1u, 28u, 0u, 32u, 4));
+    expect(i2uc.has_value() && i2uc->opcode == VfpuOpcode::Vi2uc, "vi2uc decodes");
+    expect(executor.execute(*i2uc, 0x1044u), "vi2uc executes");
+    expect(vfpu.bits(0) == 0xFE0100FFu, "vi2uc packs four bytes");
+
+    // vwbn keeps the value when the requested exponent is the current one.
+    vfpu.set_s(0, 1.0f);
+    const auto wbn = decode_vfpu((0x34u << 26) | (24u << 21) | (0x7Fu << 16));
     expect(wbn.has_value() && wbn->opcode == VfpuOpcode::Vwbn, "vwbn decodes");
-    expect(!executor.execute(*wbn, 0x101Cu), "vwbn is not modelled");
-    expect(executor.unimplemented_count() >= 1, "unimplemented operations are recorded");
-    expect(executor.unimplemented().front().rfind("vwbn@", 0) == 0, "the recorded name is the opcode");
+    expect(wbn->immediate == 0x7F, "vwbn reads the whole exponent byte");
+    expect(executor.execute(*wbn, 0x1048u), "vwbn executes");
+    expect(vfpu.s(0) == 1.0f, "vwbn with the same exponent is a no-op");
+
+    // A different exponent is written into the result.
+    const auto wbn2 = decode_vfpu((0x34u << 26) | (24u << 21) | (0x80u << 16));
+    expect(wbn2.has_value(), "vwbn decodes a second exponent");
+    expect(executor.execute(*wbn2, 0x104Cu), "vwbn executes a rescale");
+    expect((vfpu.bits(0) & 0x7F800000u) == 0x40000000u, "vwbn writes the requested exponent");
+
+    // Nothing in this group falls through to the unimplemented path any more.
+    expect(executor.unimplemented_count() == unimplemented_before, "the new operations are all modelled");
 
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";

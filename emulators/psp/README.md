@@ -159,10 +159,15 @@ homogeneous dot, 4x4 matrix multiply, identity and zero, float/integer
 conversions including truncating conversion, the Allegrex constant table, and
 conditional moves.
 
+The 0x34 conversion group executes too: vsbn and vwbn exponent rewrites, vsbz
+and vlgb, vsrt1-4, vbfy1/2, vocp/vsocp, vsgn, vfad, vavg, the vf2h/vh2f pair,
+vc2i, vs2i, vi2uc/vi2c/vi2us/vi2s, and the vrnds/vrndi/vrndf1/vrndf2 generator.
+The 0x3C matrix group runs vcrsp.t and vqmul.q through one opcode split by
+vector size, and vrot drives each rotation row from its five-bit immediate.
+
 COP2 is wired for MFC2/MTC2/CFC2/CTC2, so guest code can move words between the
-GPRs and the VFPU file. The VFPU instruction opcode space itself is not decoded
-yet: that needs the full Allegrex encoding tables, and guessing them would break
-real code, so it is left explicitly unimplemented instead.
+GPRs and the VFPU file. vmtvc/vmfvc have no decode entry yet; the rest of the
+decoded space executes.
 
 ## Disc images
 

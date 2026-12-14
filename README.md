@@ -21,7 +21,7 @@ vR is a unified emulation console application. The Android application foundatio
 - Allegrex privileged core: COP0 Status/Cause/EPC/BadVAddr/Count, exception delivery to the general vector, ERET, and a 64 KiB vector page the kernel can install a handler into.
 - Interrupt controller and SYS_TIMER with the four alarm timers, raising and clearing interrupt lines at instruction boundaries.
 - HLE kernel services: thread create/start/delete/exit/delay/sleep with priority scheduling, system time, display frame-buffer get/set, controller polling, and file I/O entry points that report unsupported operations instead of returning invented data.
-- VFPU register file and arithmetic core: vector add/sub/mul/div/min/max, neg/abs/sqrt/rcp/rsq, dot and homogeneous dot, 4x4 matrix multiply, identity/zero, float and integer conversions, constants, and MTV/MFV-style word transfers through COP2.
+- VFPU register file and arithmetic core: the full 0x18/0x19/0x1B/0x1D arithmetic groups, the 0x34 conversion/sort/transform group (including vsbn, vwbn, vsbz, vlgb, vsrt1-4, vbfy1/2, vocp/vsocp, vsgn, vfad, vavg, vf2h/vh2f, the vc2i/vs2i/vi2c families and the vrnd random generators), the 0x3C matrix group (vmmul, vmscl, vmmov, vmidt/vmzero/vmone, vcrsp.t, vqmul.q and vrot), prefixes, constants, and MTV/MFV-style word transfers through COP2.
 - Raw ELF32 MIPS homebrew executables can be loaded from an ISO9660 path into PSP memory; this does not add a production core or encrypted PRX support.
 - Random-access block-source storage layer with memory- and file-backed adapters; the ISO9660 reader streams sectors on demand instead of requiring a fully resident image.
 - GitHub Actions workflow for native tests and Android debug APK assembly.
@@ -34,7 +34,7 @@ Working and covered by host-native tests: the Allegrex integer interpreter, the 
 
 Still missing, and what keeps titles from running:
 
-- VFPU operations outside the interpreter's modelled subset. The decoder covers the whole opcode space (op1/op2/op3, matrix, conversions, prefixes, random, load/store) and executes the arithmetic, single-source math, constant, conversion, matrix multiply/transform and load/store forms. Operations it does not model - vsbn, vrot, vcrsp/vqmul, vsrt/vbfy/vocp/vsgn/vfad/vavg, vf2h/vh2f, vsbz/vlgb, the vi2c family, the random generators, vwbn and the vmtvc/vmfvc transfers - are named and counted in VfpuExecutor::unimplemented() instead of producing wrong register values.
+- VFPU transfers to and from the control registers (vmtvc/vmfvc) have no decode entry yet, so they never reach the executor. Every other decoded operation in the 0x18/0x19/0x1B/0x1D/0x34/0x3C groups now executes; anything the executor still does not model is named and counted in VfpuExecutor::unimplemented() rather than writing invented register values. Two places are approximations rather than exact hardware behaviour: vrot ignores the source-prefix interaction, and vf2h truncates the top 16 bits of each float instead of running a full 16-bit float conversion.
 - PRX import/export resolution by NID and automatic .lib.stub scanning, plus PRX decryption. Relocations (R_MIPS_32/26/HI16/LO16/16/GPREL16, DT_REL and DT_RELA), image rebasing and syscall-stub installation are implemented and tested. Encrypted or compressed module payloads still need the hardware keys, which are not available here, so commercial executables cannot be loaded.
 - Media engine (MPEG/H.264 decode), audio output, UMD mounting, and DMA.
 - Complete Allegrex coverage beyond the integer subset that is tested.

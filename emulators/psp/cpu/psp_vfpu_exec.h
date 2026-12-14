@@ -45,12 +45,14 @@ private:
     [[nodiscard]] bool lane_masked(std::uint8_t lane) const;
     [[nodiscard]] float apply_saturation(std::uint8_t lane, float value) const;
     [[nodiscard]] float table_constant(int index) const;
+    [[nodiscard]] std::uint32_t next_random() noexcept;
 
     Vfpu& vfpu_;
     VfpuSourcePrefix source_prefix_{};
     VfpuDestPrefix dest_prefix_{};
     bool source_prefix_active_{false};
     bool dest_prefix_active_{false};
+    std::uint32_t rng_state_{0x2545F491u};
     std::vector<std::string> unimplemented_;
 };
 
