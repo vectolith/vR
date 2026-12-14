@@ -1,4 +1,5 @@
 #include <cstdint>
+#include "test_store.h"
 #include <iostream>
 
 #include "hw/psp_dmac.h"
@@ -56,11 +57,11 @@ int main() {
     for (std::uint32_t i = 0; i < 8u; ++i) {
         expect(memory.write_u8(back_source + i, static_cast<std::uint8_t>(i)), "seed back");
     }
-    dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Src, back_source + 7u);
-    dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Dst, back_destination + 7u);
-    dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Tag, 8u);
-    dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Control,
-                   Dmac::kControlFromMemory | Dmac::kControlStepDecrement | Dmac::kControlEnabled);
+    VR_STORE(dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Src, back_source + 7u));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Dst, back_destination + 7u));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Tag, 8u));
+        VR_STORE(dmac.write_u32(Dmac::kBase + 1u * Dmac::kChannelStride + Dmac::Control,
+                                Dmac::kControlFromMemory | Dmac::kControlStepDecrement | Dmac::kControlEnabled));
     expect(dmac.run(1) == 8u, "decrementing moved 8 bytes");
     std::uint8_t first = 0;
     std::uint8_t last = 0;
@@ -69,21 +70,21 @@ int main() {
     expect(first == 0u && last == 7u, "decrementing copy preserved order");
 
     // Disabling a channel stops it.
-    dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Src, source);
-    dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Dst, destination);
-    dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Tag, 4u);
-    dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Control,
-                   Dmac::kControlFromMemory | Dmac::kControlEnabled);
-    dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Control, 0u);
+    VR_STORE(dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Src, source));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Dst, destination));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Tag, 4u));
+        VR_STORE(dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Control,
+                                Dmac::kControlFromMemory | Dmac::kControlEnabled));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 2u * Dmac::kChannelStride + Dmac::Control, 0u));
     expect(!dmac.channel(2).active, "channel disabled");
     expect(dmac.run(2) == 0u, "disabled channel moves nothing");
 
     // run_all drains every active channel.
-    dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Src, source);
-    dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Dst, destination + 0x100u);
-    dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Tag, 4u);
-    dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Control,
-                   Dmac::kControlFromMemory | Dmac::kControlEnabled);
+    VR_STORE(dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Src, source));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Dst, destination + 0x100u));
+    VR_STORE(dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Tag, 4u));
+        VR_STORE(dmac.write_u32(Dmac::kBase + 3u * Dmac::kChannelStride + Dmac::Control,
+                                Dmac::kControlFromMemory | Dmac::kControlEnabled));
     expect(dmac.run_all() == 4u, "run_all drained channel 3");
 
     if (failures != 0) {

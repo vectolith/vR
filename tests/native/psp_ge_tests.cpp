@@ -1,4 +1,5 @@
 #include "psp_ge.h"
+#include "test_store.h"
 #include "psp_ge_registers.h"
 #include "psp_memory.h"
 
@@ -161,7 +162,7 @@ int main() {
             const std::uint8_t vertices[20] = {0x00, 0x00, 0xE0, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                                                0x80, 0x80, 0xE0, 0x07, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00};
             for (std::size_t i = 0; i < sizeof(vertices); ++i) {
-                memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), vertices[i]);
+                VR_STORE(memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), vertices[i]));
             }
         const std::vector<std::uint32_t> list = {
             cmd(0x12, vtype),
@@ -170,7 +171,7 @@ int main() {
             cmd(0x0C, 0)
         };
         for (std::size_t i = 0; i < list.size(); ++i) {
-            memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]);
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
         }
 
         const GeListResult result = context.run(PspMemory::kRamBase);
@@ -188,7 +189,7 @@ int main() {
 
         const std::vector<std::uint32_t> list = {cmd(0x05, 0), cmd(0x0C, 0)};
         for (std::size_t i = 0; i < list.size(); ++i) {
-            memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]);
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
         }
         const GeListResult result = context.run(PspMemory::kRamBase);
             expect(result.status == GeListStatus::Completed, "bezier with no patches completes");
@@ -196,7 +197,7 @@ int main() {
 
         const std::vector<std::uint32_t> registers = {cmd(0x7B, 0x3F8000u), cmd(0xED, 0), cmd(0x0F, 0)};
         for (std::size_t i = 0; i < registers.size(); ++i) {
-            memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), registers[i]);
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), registers[i]));
         }
         const GeListResult finished = context.run(PspMemory::kRamBase);
         expect(finished.status == GeListStatus::Finished, "finish ends the list");
@@ -211,17 +212,17 @@ int main() {
         GeContext context(memory, target);
 
         const std::uint32_t texture_base = PspMemory::kVramBase + 0x100000u;
-        memory.write_u32(texture_base + 0, 0xFFFF0000u);
-        memory.write_u32(texture_base + 4, 0xFF00FF00u);
-        memory.write_u32(texture_base + 8, 0xFF0000FFu);
-        memory.write_u32(texture_base + 12, 0xFFFFFFFFu);
+        VR_STORE(memory.write_u32(texture_base + 0, 0xFFFF0000u));
+        VR_STORE(memory.write_u32(texture_base + 4, 0xFF00FF00u));
+        VR_STORE(memory.write_u32(texture_base + 8, 0xFF0000FFu));
+        VR_STORE(memory.write_u32(texture_base + 12, 0xFFFFFFFFu));
 
         const std::uint32_t vtype = kTexCoord8Bit | kColor565 | kPosition16Bit | kThrough;
         const std::uint32_t vertex_base = PspMemory::kRamBase + 0x2000u;
         const std::uint8_t vertices[20] = {0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                                            0x80, 0x80, 0xFF, 0xFF, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00};
         for (std::size_t i = 0; i < sizeof(vertices); ++i) {
-            memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), vertices[i]);
+            VR_STORE(memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), vertices[i]));
         }
         const std::vector<std::uint32_t> list = {
             cmd(0x12, vtype),
@@ -236,7 +237,7 @@ int main() {
             cmd(0x0C, 0)
         };
         for (std::size_t i = 0; i < list.size(); ++i) {
-            memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]);
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
         }
 
         const GeListResult result = context.run(PspMemory::kRamBase);
@@ -257,10 +258,10 @@ int main() {
         state.texture_func_mode = 3u; // replace
 
         const std::uint32_t base = PspMemory::kVramBase + 0x100000u;
-        memory.write_u32(base + 0, 0xFFFF0000u);
-        memory.write_u32(base + 4, 0xFF00FF00u);
-        memory.write_u32(base + 8, 0xFF0000FFu);
-        memory.write_u32(base + 12, 0xFFFFFFFFu);
+        VR_STORE(memory.write_u32(base + 0, 0xFFFF0000u));
+        VR_STORE(memory.write_u32(base + 4, 0xFF00FF00u));
+        VR_STORE(memory.write_u32(base + 8, 0xFF0000FFu));
+        VR_STORE(memory.write_u32(base + 12, 0xFFFFFFFFu));
 
         GeTextureSampler sampler(memory, state);
         expect(sampler.usable(), "sampler usable");
@@ -291,8 +292,8 @@ int main() {
         state.texture_swizzle = true;
 
         const std::uint32_t base = PspMemory::kVramBase + 0x1F0000u;
-        memory.write_u32(base + 0u, 0xFFFF0000u);   // texel (0,0) of the first tile
-        memory.write_u32(base + 128u, 0xFF00FF00u); // texel (4,0): second 16-byte tile
+        VR_STORE(memory.write_u32(base + 0u, 0xFFFF0000u));   // texel (0,0) of the first tile
+        VR_STORE(memory.write_u32(base + 128u, 0xFF00FF00u)); // texel (4,0): second 16-byte tile
 
         GeTextureSampler sampler(memory, state);
         expect(sampler.usable(), "swizzled sampler usable");
@@ -362,10 +363,10 @@ int main() {
                                         0x00, 0x04, 0x00, 0x00, 0x00, 0x00,
                                         0x00, 0x00, 0x00, 0x04, 0x00, 0x00};
         for (std::size_t i = 0; i < sizeof(verts); ++i) {
-            memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), verts[i]);
+            VR_STORE(memory.write_u8(vertex_base + static_cast<std::uint32_t>(i), verts[i]));
         }
         // Indices 2, 0, 1 so the triangle only appears if the stream is honoured.
-        memory.write_u32(index_base, 0x00000102u);
+        VR_STORE(memory.write_u32(index_base, 0x00000102u));
 
         const std::vector<std::uint32_t> list = {
             cmd(0x12, kPosition16Bit | kThrough | kIndex8Bit),
@@ -375,7 +376,7 @@ int main() {
             cmd(0x0C, 0)
         };
         for (std::size_t i = 0; i < list.size(); ++i) {
-            memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]);
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
         }
         const GeListResult result = context.run(PspMemory::kRamBase);
         expect(result.status == GeListStatus::Completed, "indexed list completes");
@@ -394,7 +395,7 @@ int main() {
         const std::uint32_t vertex_base = PspMemory::kRamBase + 0x4000u;
         const float triangle[9] = {0.0f, 0.0f, -2.0f, 64.0f, 0.0f, -2.0f, 0.0f, 64.0f, -2.0f};
         for (std::size_t i = 0; i < 9; ++i) {
-            memory.write_u32(vertex_base + static_cast<std::uint32_t>(i * 4), float_word(triangle[i]));
+            VR_STORE(memory.write_u32(vertex_base + static_cast<std::uint32_t>(i * 4), float_word(triangle[i])));
         }
 
         const std::uint32_t one = 0x3F0000u;
@@ -413,7 +414,7 @@ int main() {
         list.push_back(cmd(0x0C, 0u));
 
         for (std::size_t i = 0; i < list.size(); ++i) {
-            memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]);
+            VR_STORE(memory.write_u32(PspMemory::kRamBase + static_cast<std::uint32_t>(i * 4), list[i]));
         }
         const GeListResult result = context.run(PspMemory::kRamBase);
         expect(result.status == GeListStatus::Completed, "transformed list completes");
@@ -433,18 +434,18 @@ int main() {
         state.texture_func_mode = 3u;
 
         const std::uint32_t base = PspMemory::kVramBase + 0x1E0000u;
-        memory.write_u16(base + 0u, 0xF800u); // red
-        memory.write_u16(base + 2u, 0x001Fu); // blue
-        memory.write_u32(base + 4u, 0x00000000u);
+        VR_STORE(memory.write_u16(base + 0u, 0xF800u)); // red
+        VR_STORE(memory.write_u16(base + 2u, 0x001Fu)); // blue
+        VR_STORE(memory.write_u32(base + 4u, 0x00000000u));
 
         GeTextureSampler sampler(memory, state);
         expect(sampler.usable(), "dxt1 usable");
         expect(sampler.sample(0.125f, 0.125f) == 0xFFFF0000u, "dxt1 first colour");
 
-        memory.write_u32(base + 4u, 0x55555555u);
+        VR_STORE(memory.write_u32(base + 4u, 0x55555555u));
         expect(sampler.sample(0.125f, 0.125f) == 0xFF0000FFu, "dxt1 second colour");
 
-        memory.write_u32(base + 4u, 0xAAAAAAAAu); // index 2 everywhere
+        VR_STORE(memory.write_u32(base + 4u, 0xAAAAAAAAu)); // index 2 everywhere
         const std::uint32_t blended = sampler.sample(0.125f, 0.125f);
         expect(near_channel(blended, 16, 170, 4), "dxt1 two thirds red");
         expect(near_channel(blended, 0, 85, 4), "dxt1 one third blue");
@@ -461,21 +462,21 @@ int main() {
         state.texture_func_mode = 3u;
 
         const std::uint32_t base = PspMemory::kVramBase + 0x1E1000u;
-        memory.write_u8(base + 0u, 255u);
-        memory.write_u8(base + 1u, 0u);
-        memory.write_u32(base + 2u, 0u);
-        memory.write_u16(base + 6u, 0u);
-        memory.write_u16(base + 8u, 0xFFFFu);
-        memory.write_u16(base + 10u, 0x0000u);
-        memory.write_u32(base + 12u, 0u);
+        VR_STORE(memory.write_u8(base + 0u, 255u));
+        VR_STORE(memory.write_u8(base + 1u, 0u));
+            VR_STORE(memory.write_u16(base + 2u, 0u)); // bytes 2..5, 32-bit aligned-only
+        VR_STORE(memory.write_u16(base + 6u, 0u));
+        VR_STORE(memory.write_u16(base + 8u, 0xFFFFu));
+        VR_STORE(memory.write_u16(base + 10u, 0x0000u));
+        VR_STORE(memory.write_u32(base + 12u, 0u));
 
         GeTextureSampler sampler(memory, state);
         expect(sampler.sample(0.125f, 0.125f) == 0xFFFFFFFFu, "dxt5 opaque white");
 
         // Index 1 selects the second endpoint, which is transparent here.
         // The 3-bit index stream starts at an unaligned byte, so write bytes.
-        memory.write_u8(base + 2u, 1u);
-        memory.write_u8(base + 3u, 0u);
+        VR_STORE(memory.write_u8(base + 2u, 1u));
+        VR_STORE(memory.write_u8(base + 3u, 0u));
         expect((sampler.sample(0.125f, 0.125f) >> 24) == 0u, "dxt5 endpoint alpha follows the indices");
     }
 
@@ -646,14 +647,14 @@ int main() {
             for (int c = 0; c < 3; ++c) {
                 std::uint32_t bits = 0;
                 std::memcpy(&bits, &point[c], sizeof(bits));
-                memory.write_u32(base + static_cast<std::uint32_t>(i * 12 + c * 4), bits);
+                VR_STORE(memory.write_u32(base + static_cast<std::uint32_t>(i * 12 + c * 4), bits));
             }
         }
 
         const std::uint32_t list[] = {(0x01u << 24) | 0x2000u, (0x05u << 24) | 0x0101u, (0x0Cu << 24)};
         const std::uint32_t list_address = PspMemory::kRamBase + 0x100u;
         for (std::size_t i = 0; i < sizeof(list) / sizeof(list[0]); ++i) {
-            memory.write_u32(list_address + static_cast<std::uint32_t>(i * 4u), list[i]);
+            VR_STORE(memory.write_u32(list_address + static_cast<std::uint32_t>(i * 4u), list[i]));
         }
         const GeListResult result = context.run(list_address);
         expect(result.status == GeListStatus::Completed, "bezier list completes");
@@ -671,7 +672,7 @@ int main() {
         const std::uint32_t src = 0x1000u;
         const std::uint32_t dst = 0x2000u;
         for (std::uint32_t i = 0; i < 4u; ++i) {
-            memory.write_u32(PspMemory::kVramBase + src + i * 4u, 0xAABBCC00u + i);
+            VR_STORE(memory.write_u32(PspMemory::kVramBase + src + i * 4u, 0xAABBCC00u + i));
         }
 
         const std::uint32_t list[] = {
@@ -684,7 +685,7 @@ int main() {
         };
         const std::uint32_t list_address = PspMemory::kRamBase + 0x100u;
         for (std::size_t i = 0; i < sizeof(list) / sizeof(list[0]); ++i) {
-            memory.write_u32(list_address + static_cast<std::uint32_t>(i * 4u), list[i]);
+            VR_STORE(memory.write_u32(list_address + static_cast<std::uint32_t>(i * 4u), list[i]));
         }
 
         const GeListResult result = context.run(list_address);

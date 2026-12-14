@@ -66,8 +66,8 @@ namespace {
     int r1 = 0;
     int g1 = 0;
     int b1 = 0;
-    expand_565(c0, r0, g0, b0);
-    expand_565(c1, r1, g1, b1);
+    const std::uint32_t packed0 = expand_565(c0, r0, g0, b0);
+    const std::uint32_t packed1 = expand_565(c1, r1, g1, b1);
 
     const std::uint32_t index = (bits >> (2u * static_cast<std::uint32_t>(y * 4 + x))) & 0x3u;
     const bool four_colour = !allow_transparent || c0 > c1;
@@ -76,9 +76,9 @@ namespace {
     int g = 0;
     int b = 0;
     if (index == 0u) {
-        r = r0; g = g0; b = b0;
+        return packed0;
     } else if (index == 1u) {
-        r = r1; g = g1; b = b1;
+        return packed1;
     } else if (index == 2u) {
         if (four_colour) {
             r = (2 * r0 + r1) / 3; g = (2 * g0 + g1) / 3; b = (2 * b0 + b1) / 3;

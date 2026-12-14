@@ -34,7 +34,7 @@ Working and covered by host-native tests: the Allegrex integer interpreter, the 
 
 Still missing, and what keeps titles from running:
 
-- Every decoded operation in the 0x18/0x19/0x1B/0x1D/0x34/0x3C groups executes, including the vmtvc/vmfvc control transfers, which pack the low byte of each vector lane into a 32-bit control word and back. vf2h and vh2f run full binary16 conversions with round-to-nearest-even, and vrot takes its angle through the source prefix. Anything the executor does not model is named and counted in VfpuExecutor::unimplemented() rather than writing invented register values.
+- Every decoded operation in the 0x18/0x19/0x1B/0x1D/0x34/0x3C groups executes, including the vmtvc/vmfvc control transfers, which pack the low byte of each vector lane into a 32-bit control word and back. vf2h and vh2f run full binary16 conversions with round-to-nearest-even. A vrot with a prefix in front of it is refused and counted rather than guessed: the hardware does not apply the prefix to the cosine lane and the rest of that behaviour is undocumented. Anything the executor does not model is named and counted in VfpuExecutor::unimplemented() rather than writing invented register values.
 - PRX import/export resolution by NID and automatic .lib.stub scanning, plus PRX decryption. Relocations (R_MIPS_32/26/HI16/LO16/16/GPREL16, DT_REL and DT_RELA), image rebasing and syscall-stub installation are implemented and tested. Encrypted or compressed module payloads still need the hardware keys, which are not available here, so commercial executables cannot be loaded.
 - Media engine (MPEG/H.264 decode), audio output, UMD mounting, and DMA.
 - Complete Allegrex coverage beyond the integer subset that is tested.

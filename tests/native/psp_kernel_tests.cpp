@@ -1,4 +1,5 @@
 #include <array>
+#include "test_store.h"
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -136,11 +137,11 @@ int main() {
         expect(kernel.syscall(vr::psp::kVrSyscallGetSystemTimeLow, {}) .value ==
                    static_cast<std::int32_t>(kernel.timer().counter_low()),
                "system time low");
-        memory.write_u32(0x08801000u, 0);
-        memory.write_u32(0x08801004u, 0);
+        VR_STORE(memory.write_u32(0x08801000u, 0));
+        VR_STORE(memory.write_u32(0x08801004u, 0));
         kernel.syscall(vr::psp::kVrSyscallGetSystemTimeWide, {0x08801000u, 0, 0, 0});
         std::uint32_t wide_low = 0;
-        memory.read_u32(0x08801000u, wide_low);
+            VR_STORE(memory.read_u32(0x08801000u, wide_low));
         expect(wide_low == static_cast<std::uint32_t>(kernel.timer().counter_wide()), "system time wide");
 
         // Display frame buffer round trip.
@@ -149,7 +150,7 @@ int main() {
                "set frame buffer");
         kernel.syscall(vr::psp::kVrSyscallDisplayGetFrameBuf, {0x08801010u, 0x08801014u, 0x08801018u, 0u});
         std::uint32_t address = 0;
-        memory.read_u32(0x08801010u, address);
+            VR_STORE(memory.read_u32(0x08801010u, address));
         expect(address == 0x04000000u, "get frame buffer");
 
         // Unknown service reports unimplemented instead of inventing success.

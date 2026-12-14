@@ -573,6 +573,14 @@ bool VfpuExecutor::execute(const VfpuInstruction& instruction, std::uint32_t pro
     case VfpuOpcode::Vrot: {
         // One row of a rotation: bits 20..16 choose which lanes get sine, cosine
         // or zero, and flip the sine pair.
+        // Prefixes on vrot are not modelled. They never apply to the cosine lane,
+        // the rest of the behaviour is undocumented, and refusing is better than
+        // writing a row that looks plausible and is wrong.
+        if (has_source_prefix() || has_dest_prefix()) {
+            note_unimplemented(instruction, program_counter);
+            clear_prefixes();
+            return false;
+        }
         const std::uint32_t imm = static_cast<std::uint32_t>(instruction.immediate) & 0x1Fu;
         const int sine_lane = static_cast<int>((imm >> 2) & 3u);
         const int cosine_lane = static_cast<int>(imm & 3u);

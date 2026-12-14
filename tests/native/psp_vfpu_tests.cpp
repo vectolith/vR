@@ -1,4 +1,5 @@
 #include "cpu/psp_vfpu_decode.h"
+#include "test_store.h"
 #include "cpu/psp_vfpu_exec.h"
 #include "memory/psp_memory.h"
 
@@ -117,10 +118,10 @@ int main() {
     const auto lvq = decode_vfpu(lvq_word);
     expect(lvq.has_value() && lvq->opcode == VfpuOpcode::LvQ, "lv.q decodes");
     expect(lvq->gpr_base == 4 && lvq->offset == 0x10, "lv.q addressing fields");
-    memory.write_u32(0x08800000u, 0x3F800000u);
-    memory.write_u32(0x08800004u, 0x40000000u);
-    memory.write_u32(0x08800008u, 0x40400000u);
-    memory.write_u32(0x0880000Cu, 0x40800000u);
+    VR_STORE(memory.write_u32(0x08800000u, 0x3F800000u));
+    VR_STORE(memory.write_u32(0x08800004u, 0x40000000u));
+    VR_STORE(memory.write_u32(0x08800008u, 0x40400000u));
+    VR_STORE(memory.write_u32(0x0880000Cu, 0x40800000u));
     expect(executor.execute(*lvq, 0x1014u, 0x087FFFF0u, &memory), "lv.q executes");
     expect(vfpu.s(0) == 1.0f && vfpu.s(1) == 2.0f && vfpu.s(2) == 3.0f && vfpu.s(3) == 4.0f, "lv.q lane values");
 
@@ -251,6 +252,7 @@ int main() {
     expect(vfpu.bits(0) == 0xC1002E66u, "vf2h rounds 0.1 and -2.5 to binary16");
 
     vfpu.set_bits(32, 0xC1002E66u);
+    vfpu.set_bits(33, 0u);
     const auto h2f = decode_vfpu(word34(1u, 19u, 0u, 32u, 2));
     expect(h2f.has_value() && h2f->opcode == VfpuOpcode::Vh2f, "vh2f decodes");
     expect(executor.execute(*h2f, 0x1042u), "vh2f executes");
@@ -277,15 +279,18 @@ int main() {
     expect(vfpu.bits(8) == 0x11u && vfpu.bits(9) == 0x22u && vfpu.bits(10) == 0x33u && vfpu.bits(11) == 0x44u,
            "vmfvc unpacks four lane bytes");
 
-    // A source prefix reaches the vrot angle.
-    vfpu.set_s(32, 0.5f);
+    // vrot under a prefix is refused rather than guessed: the hardware does not
+    // apply the prefix to the cosine lane and PPSSPP disables there as well.
+    const int unimplemented_before_prefix = executor.unimplemented_count();
     const auto negate = decode_vfpu((0x37u << 26) | 0x08u);
     expect(negate.has_value() && negate->opcode == VfpuOpcode::Vpfxs, "vpfxs negate decodes");
     expect(executor.execute(*negate, 0x1046u), "vpfxs negate executes");
-    const auto rot = decode_vfpu((0x3Cu << 26) | (29u << 21) | (0x01u << 16) | (field(address(0, 4, 0)) << 8) | field(address(0, 5, 0)));
-    expect(rot.has_value() && rot->opcode == VfpuOpcode::Vrot, "vrot decodes");
-    expect(executor.execute(*rot, 0x1047u), "vrot executes with a source prefix");
-    expect(vfpu.s(20) < -0.70f && vfpu.s(21) > 0.70f, "the prefix negates the angle before sin/cos");
+    const auto prefixedRot = decode_vfpu((0x3Cu << 26) | (29u << 21) | (0x01u << 16) |
+                                       (field(address(0, 4, 0)) << 8) | field(address(0, 5, 0)));
+    expect(prefixedRot.has_value() && prefixedRot->opcode == VfpuOpcode::Vrot, "vrot decodes");
+    expect(!executor.execute(*prefixedRot, 0x1047u), "vrot under a prefix is refused");
+    expect(executor.unimplemented_count() == unimplemented_before_prefix + 1,
+           "the refused vrot is counted, not silently wrong");
 
     // vi2uc.q keeps the mantissa byte of each lane and clamps negatives to zero.
     vfpu.set_bits(32, 0x7F800000u);
@@ -311,8 +316,10 @@ int main() {
     expect(executor.execute(*wbn2, 0x104Cu), "vwbn executes a rescale");
     expect((vfpu.bits(0) & 0x7F800000u) == 0x40000000u, "vwbn writes the requested exponent");
 
-    // Nothing in this group falls through to the unimplemented path any more.
-    expect(executor.unimplemented_count() == unimplemented_before, "the new operations are all modelled");
+    // Nothing in this group falls through to the unimplemented path, apart from
+    // the prefixed vrot checked above.
+    expect(executor.unimplemented_count() == unimplemented_before + 1,
+           "the new operations are modelled; only the refused prefixed vrot counts");
 
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";

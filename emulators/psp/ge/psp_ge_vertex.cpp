@@ -206,8 +206,8 @@ GeVertexLayoutInfo ge_vertex_layout(std::uint32_t vertex_type) noexcept {
     std::size_t offset = 0;
     std::size_t biggest = 1;
 
-    const auto place = [&](std::uint8_t format, std::size_t size, std::size_t alignment,
-                           std::size_t* slot) {
+        const auto place = [&](std::uint8_t /*format*/, std::size_t size, std::size_t alignment,
+                               std::size_t* slot) {
         if (size == 0) return;
         offset = align_up(offset, alignment);
         *slot = offset;

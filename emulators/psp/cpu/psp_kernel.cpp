@@ -80,10 +80,10 @@ bool PspKernel::delete_thread(std::uint32_t uid) {
                                  [uid](const Thread& thread) { return thread.uid == uid; });
     if (it == threads_.end()) return false;
     it->state = ThreadState::Dead;
-    if (current_ == uid) {
-        current_ = 0;
-        select_next_thread();
-    }
+        if (current_ == uid) {
+            current_ = 0;
+            reschedule();
+        }
     return true;
 }
 
@@ -121,6 +121,10 @@ Thread* PspKernel::select_next_thread() {
     best->state = ThreadState::Running;
     current_ = best->uid;
     return best;
+}
+
+void PspKernel::reschedule() {
+    [[maybe_unused]] Thread* const resumed = select_next_thread();
 }
 
 void PspKernel::set_frame_buffer(std::uint32_t address, std::uint32_t stride, std::uint32_t pixel_format) {
@@ -162,25 +166,26 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
         Thread* thread = current_thread();
         if (thread != nullptr) {
             thread->state = ThreadState::Waiting;
-            thread->wake_at_us = timer_.counter_wide() + a0;
-            select_next_thread();
+                thread->wake_at_us = timer_.counter_wide() + a0;
+                reschedule();
         }
         return {0, true};
     }
     case kVrSyscallGetSystemTimeLow:
         return {static_cast<std::int32_t>(timer_.counter_low()), true};
     case kVrSyscallGetSystemTimeWide: {
-        const std::uint64_t wide = timer_.counter_wide();
-        if (a0 != 0u) {
-            memory_.write_u32(a0, static_cast<std::uint32_t>(wide));
-            memory_.write_u32(a0 + 4u, static_cast<std::uint32_t>(wide >> 32u));
-        }
-        return {0, true};
+            const std::uint64_t wide = timer_.counter_wide();
+            if (a0 != 0u) {
+                const bool low = memory_.write_u32(a0, static_cast<std::uint32_t>(wide));
+                const bool high = memory_.write_u32(a0 + 4u, static_cast<std::uint32_t>(wide >> 32u));
+                if (!low || !high) return {kErrorInvalidArgument, true};
+            }
+            return {0, true};
     }
     case kVrSyscallExitThread: {
-        if (Thread* thread = current_thread(); thread != nullptr) thread->state = ThreadState::Dead;
-        select_next_thread();
-        return {0, true};
+            if (Thread* thread = current_thread(); thread != nullptr) thread->state = ThreadState::Dead;
+            reschedule();
+            return {0, true};
     }
     case kVrSyscallExitGame:
         exit_requested_ = true;
@@ -203,9 +208,9 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
     }
     case kVrSyscallSleepThread: {
         if (Thread* thread = current_thread(); thread != nullptr) {
-            thread->state = ThreadState::Waiting;
-            thread->wake_at_us = ~0ull;
-            select_next_thread();
+                thread->state = ThreadState::Waiting;
+                thread->wake_at_us = ~0ull;
+                reschedule();
         }
         return {0, true};
     }
@@ -215,18 +220,22 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
         set_frame_buffer(a0, a1, a2);
         return {0, true};
     case kVrSyscallDisplayGetFrameBuf: {
-        if (a0 != 0u) memory_.write_u32(a0, frame_buffer_.address);
-        if (a1 != 0u) memory_.write_u32(a1, frame_buffer_.stride);
-        if (a2 != 0u) memory_.write_u32(a2, frame_buffer_.format);
-        return {0, true};
+            bool stored = true;
+            if (a0 != 0u) stored = memory_.write_u32(a0, frame_buffer_.address) && stored;
+            if (a1 != 0u) stored = memory_.write_u32(a1, frame_buffer_.stride) && stored;
+            if (a2 != 0u) stored = memory_.write_u32(a2, frame_buffer_.format) && stored;
+            if (!stored) return {kErrorInvalidArgument, true};
+            return {0, true};
     }
     case kVrSyscallCtrlPeekBufferPositive: {
         // No controller backend is attached yet, so the buffer reports "no input"
         // rather than a stale or invented state.
-        if (a0 != 0u) {
-            for (std::uint32_t offset = 0; offset < 16u; offset += 4u) memory_.write_u32(a0 + offset, 0u);
-        }
-        return {0, true};
+            if (a0 != 0u) {
+                for (std::uint32_t offset = 0; offset < 16u; offset += 4u) {
+                    if (!memory_.write_u32(a0 + offset, 0u)) return {kErrorInvalidArgument, true};
+                }
+            }
+            return {0, true};
     }
     case kVrSyscallIoOpen: {
         // The virtual file system is not mounted yet; report a missing file so the

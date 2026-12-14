@@ -139,6 +139,8 @@ private:
 
     [[nodiscard]] std::string read_c_string(std::uint32_t address) const;
     void wake_delayed_threads();
+    // Picks the next runnable thread for its side effect only.
+    void reschedule();
 
     PspMemory& memory_;
     Cop0& cop0_;

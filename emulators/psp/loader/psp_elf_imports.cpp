@@ -272,7 +272,11 @@ PspElfLoadStatus load_module_with_imports(
         loader.load_module(image, memory, options, {}, result);
     if (status != PspElfLoadStatus::Ok) return status;
 
-    bind_import_stubs(memory, libraries, bindings, options.base_address, import_result);
+    // A failed bind leaves stubs pointing at nothing; report the address that
+    // could not be written instead of handing back a module that faults later.
+    if (!bind_import_stubs(memory, libraries, bindings, options.base_address, import_result)) {
+        return PspElfLoadStatus::UnmappedSegment;
+    }
     return PspElfLoadStatus::Ok;
 }
 
