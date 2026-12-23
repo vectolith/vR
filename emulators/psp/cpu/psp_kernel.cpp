@@ -5,6 +5,7 @@
 #include <ctime>
 
 #include <algorithm>
+#include <limits>
 #include <cstring>
 
 namespace vr::psp {
@@ -1090,8 +1091,11 @@ HleResult PspKernel::syscall(std::uint32_t number, const std::array<std::uint32_
             constexpr std::uint32_t kDevctlMemstickFreeSpace = 0x02425818u;
             if (a1 != kDevctlMemstickFreeSpace) return {kErrorUnsupported, true};
             if (a3 < 8u) return {kErrorInvalidArgument, true};
-            const std::uint32_t free_space = static_cast<std::uint32_t>(vfs_.free_bytes());
-            const std::uint32_t total_space = static_cast<std::uint32_t>(vfs_.total_bytes());
+                // The PSP ABI reports 32-bit byte counts; clamp rather than wrap
+                // when the host filesystem is larger than 4 GiB.
+                constexpr std::uint64_t kMaxReported = std::numeric_limits<std::uint32_t>::max();
+                const std::uint32_t free_space = static_cast<std::uint32_t>(std::min(vfs_.free_bytes(), kMaxReported));
+                const std::uint32_t total_space = static_cast<std::uint32_t>(std::min(vfs_.total_bytes(), kMaxReported));
             std::array<std::uint8_t, 8> out{};
             std::memcpy(out.data(), &free_space, 4);
             std::memcpy(out.data() + 4, &total_space, 4);
